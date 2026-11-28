@@ -946,7 +946,18 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
             return same ? h : { driving: Boolean(s.driving), riding: Boolean(s.riding), drive: s.drive ? { name: nm } : null };
           });
         },
-        onReady: () => setReady(true),
+        onReady: () => {
+          setReady(true);
+          // v225: admin — önceki oturum ön plandayken beklenmedik kapandıysa son bellek durumu (localStorage 'neon.crashlog')
+          setTimeout(() => {
+            try {
+              const c = isAdminUid(uid) ? engineRef.current?.crashInfo?.() : null;
+              if (c && c.vis) flash(`⚠️ Önceki oturum kapandı · ${c.up} sn · doku ${c.tex} · geo ${c.geo} · shader ${c.prog}${c.heap ? ` · JS ${c.heap}/${c.lim} MB` : ''} · ${c.pl} oyuncu ${c.car} araç · ${c.st}`);
+            } catch {
+              /* yoksay */
+            }
+          }, 1500);
+        },
         onPlayerTap: (id) => setCard(id),
         onEvent: (e) => {
           if (e.type === 'home') setHomeInside(e.inside); // v196
@@ -1007,7 +1018,11 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
       });
       netRef.current = net;
       tickT = setInterval(() => {
-        if (document.hidden) return;
+        // v225: arka planda sadece yolcuyken: koltuk arabayla gider, konum kaydı da (yoksa başkaları bizi eski yerde oturur görüyordu)
+        if (document.hidden) {
+          if (eng.bgTick?.()) net.tick(eng.getNetState(), eng.getNetCar());
+          return;
+        }
         // v160: karargah / ev / işletme şehrin üstündeyken kapının önünde görünmeyiz
         net.setAway(coveredRef.current || storyAwayRef.current);
         if (coveredRef.current || storyAwayRef.current) return;

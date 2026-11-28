@@ -34,7 +34,28 @@ aynı karta tekrar dokunmak ya da sol üstteki **🚪 İn** çıkarır (havadayk
   kalır, sadece bakış yukarı kalkar (en fazla ~75°) → gökyüzü, helikopter, jetpack'liler görünür. Normal açı aralığı aynı.
 - Araca binince / tribünde / mekân içinde yukarı bakış uygulanmaz (araba kamerası eski aralıkta kalır).
 
-## 5. Çok oyunculu
+## 5. Fotoğraf
+- Jetpack / uçan kaykayla çekilen fotoğrafta araç da görünüyor (kişi kaydında `gx: 2 | 3` + yön `sb`) ve avatar gerçek
+  yönüyle çıkıyor (eskiden avatarın eski yönü yazılıyordu → ters). **Sunucu (functions/cityPhoto.js) değişti** →
+  fonksiyonlar yayınlanmalı (bat dosyası `--only database,functions`). Jetpack tavanı 290 m (fotoğraf kaydı y ≤ 300).
+- Modeller paylaşılan geometri / malzemeyle kuruluyor (başka oyuncular ve fotoğraflar için yeniden yaratılmıyor).
+
+## 6. Arka plandan dönünce arabada "oturur" kalma
+- Arka plandayken yolcuysam koltuğum arabayla gidiyor ve konum kaydı da arabayla gönderiliyor (CityScreen tick'i
+  arka planda sadece yolcuyken çalışır; telefon arka plandaki zamanlayıcıyı yavaşlatabilir).
+- Dönünce: araba duruyorsa hemen koltuğa, araba kaybolduysa hemen inilir (eskiden 4 sn eski yerde oturuluyordu).
+- Güvenlik ağı: araçta değilken "araçta oturuyor" kalan avatar her karede ayağa kaldırılır (helikopter hariç).
+
+## 7. Bellek bekçisi + çökme kaydı (oyundan atma)
+- Telefonda 5 sn'de bir doku / geometri sayısı ve (Android Chrome'da) JS belleği okunur; açılıştan 30 sn sonraki
+  duruma göre çok büyüdüyse gizli şehir parçaları ve kullanılmayan avatar dokuları hemen bırakılır, 90 sn içinde
+  tekrarlarsa kalite bir kademe düşer.
+- Son durum 10 sn'de bir `localStorage['neon.mem']`'e yazılır; düzgün çıkışta silinir. Sonraki açılışta duruyorsa
+  önceki oturum beklenmedik kapanmıştır → `localStorage['neon.crashlog']` (son 8). **Admin** şehre girince
+  ön plandayken kapanan oturumun özetini görür (süre, doku, geo, shader, JS bellek, oyuncu / araç sayısı, ne yapıyordu).
+  Sunucuya bir şey gönderilmez. Bu kayıtlar gerçek suçluyu bulmak için: birkaç atmadan sonra özetleri paylaş.
+
+## 8. Çok oyunculu
 - Konum kaydında `k: 2` (jetpack) / `k: 3` (uçan kaykay) + `y` gider → diğer oyuncular jetpack'i / uçan kaykayı ve
   havadaki yüksekliği görür. **RTDB kuralı değişti**: `city/p/.../k` artık 0–3 (eskiden 0–1) →
   `npx firebase deploy --only database` gerekli (eski sürümdeki oyuncular k: 2/3'ü görmez, sorun çıkmaz).

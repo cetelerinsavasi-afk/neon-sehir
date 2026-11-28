@@ -36,7 +36,7 @@ import { geo as rsGeo, fromPad } from './world/roadsideGeo.js';
 import { LOT_TYPES } from './cityPlan.js';
 import { VENUES as GAME_VENUES } from '../../../functions/venueLayouts.js';
 import { isPhotoNpc } from '../../../functions/storyNpcs.js'; // v168.1
-import { installExtras, makeSkateBoard, poseSkater } from './cityExtras.js'; // v219: helikopter, toplar, kaykay, çatılar, spor salonu 2. kat
+import { installExtras, makeSkateBoard, poseSkater, shotGadget, disposeGadget } from './cityExtras.js'; // v219: helikopter, toplar, kaykay, çatılar, spor salonu 2. kat
 import { pistOffAsphalt, PIST_SPOTS } from './world/pistPlan.js'; // v219: pistte asfalt dışı (çim) yavaşlatır · pist girişi
 
 const IS_ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
@@ -5633,6 +5633,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   }
 
   let dbgDt = 0.016;
+  let bgT = 0; // v225: arka planda yolcu adımı
   function frame(dt) {
     dbgDt = dt;
     const t = clock.elapsedTime;
@@ -5652,6 +5653,14 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     }
     else if (heist?.active) heist.step(dt, now); // v154: soygun dizisi oyuncuyu ve kamerayı yönetir
     else stepWalk(dt);
+    // v225: araçtan inilmiş ama "araçta oturuyor" kalmış (arka plandan dönünce araba gitmiş, biz eski yerde
+    // oturur duruşta kalıyorduk) → ayağa kalk
+    if (me.inCar && !driving && !self.ride && !fall && !extras?.heliBusy?.()) {
+      me.inCar = false;
+      me.sitting = false;
+      me.group.visible = true;
+      me.y = standY(self.x, self.z, walkHint, me.y);
+    }
     // park halindeki araba / çağırma animasyonu
     if (myCar) {
       if (!driving) {
@@ -6316,6 +6325,80 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       saveCityTier(tier - 1);
     }
   }
+  // v225 — BELLEK BEKÇİSİ + ÇÖKME KAYDI (telefonda "oyundan atma" = işletim sisteminin sekmeyi bellek yüzünden kapatması).
+  //  • 5 sn'de bir: ekran kartındaki doku / geometri sayısı ve (Android Chrome'da) JS belleği okunur. Açılıştan 30 sn
+  //    sonraki değerlere göre çok büyüdüyse ya da JS belleği sınırın %75'ini geçtiyse: gizli şehir parçaları ve
+  //    kullanılmayan avatar dokuları HEMEN bırakılır; 90 sn içinde tekrarlarsa kalite bir kademe düşer.
+  //  • 10 sn'de bir son durum localStorage 'neon.mem' e yazılır; sayfa düzgün kapanınca işaret silinir. Sonraki açılışta
+  //    işaret duruyorsa önceki oturum beklenmedik kapanmıştır → 'neon.crashlog' a eklenir (son 8). Sunucuya gönderilmez.
+  let lastCrash = null;
+  const memClean = () => {
+    try {
+      localStorage.removeItem('neon.mem');
+    } catch {
+      /* yoksay */
+    }
+  };
+  if (!snapshot) {
+    try {
+      const prev = JSON.parse(localStorage.getItem('neon.mem') || 'null');
+      if (prev && prev.at) {
+        lastCrash = prev;
+        const log = JSON.parse(localStorage.getItem('neon.crashlog') || '[]');
+        log.unshift(prev);
+        localStorage.setItem('neon.crashlog', JSON.stringify(log.slice(0, 8)));
+        console.warn('[neon-mem] önceki oturum beklenmedik kapandı:', prev);
+      }
+      memClean();
+      window.addEventListener('pagehide', memClean);
+    } catch {
+      /* yoksay */
+    }
+  }
+  let memAt = 0;
+  let memBase = null;
+  let memPressAt = 0;
+  let memSaveAt = 0;
+  const memT0 = performance.now();
+  const memStat = () => {
+    const inf = renderer.info;
+    const pm = performance.memory;
+    return { tex: inf.memory?.textures || 0, geo: inf.memory?.geometries || 0, prog: inf.programs?.length || 0, heap: pm ? Math.round(pm.usedJSHeapSize / 1e6) : null, lim: pm ? Math.round(pm.jsHeapSizeLimit / 1e6) : null };
+  };
+  function memPressure(now, why) {
+    for (const c of cullItems) if (!c.keep && !c.gone && !c.o.visible && c.hidT) c.hidT = 1; // sonraki tur hemen bırakılır
+    cull(true);
+    sweepAvatarTextures(now, 5000);
+    try {
+      renderer.renderLists?.dispose?.();
+    } catch {
+      /* yoksay */
+    }
+    const again = memPressAt && now - memPressAt < 90_000;
+    memPressAt = now;
+    console.warn('[neon-mem] bellek baskısı:', why, again ? '→ kalite düşüyor' : '');
+    if (again && tier < CITY_TIERS.length - 1) setTier(tier + 1, now);
+  }
+  function memWatch(now) {
+    const m = memStat();
+    if (!memBase && now - memT0 > 30_000) memBase = m;
+    if (IS_MOBILE && memBase) {
+      const why = [];
+      if (m.tex > memBase.tex * 1.8 && m.tex - memBase.tex > 150) why.push(`doku ${memBase.tex}→${m.tex}`);
+      if (m.geo > memBase.geo * 1.6 && m.geo - memBase.geo > 1200) why.push(`geo ${memBase.geo}→${m.geo}`);
+      if (m.heap && m.lim && m.heap > m.lim * 0.75) why.push(`JS ${m.heap}/${m.lim} MB`);
+      if (why.length && now - memPressAt > 20_000) memPressure(now, why.join(', '));
+    }
+    if (now - memSaveAt > 10_000) {
+      memSaveAt = now;
+      try {
+        const st = driving ? 'sürüş' : self.ride ? 'yolcu' : curVenue ? 'mekân' : 'yürüyüş';
+        localStorage.setItem('neon.mem', JSON.stringify({ at: Date.now(), up: Math.round((now - memT0) / 1000), ...m, pl: remotes.size, car: rcars.size, av: avCache.size, tier: CITY_TIERS[tier].name, drs: Math.round(drs * 100) / 100, st, vis: document.hidden ? 0 : 1, x: Math.round(self.x), z: Math.round(self.z) }));
+      } catch {
+        /* yoksay */
+      }
+    }
+  }
   function setTier(t, now) {
     tier = t;
     saveCityTier(t);
@@ -6388,6 +6471,10 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     if (now - lastSweepAt > 15_000) {
       lastSweepAt = now;
       sweepAvatarTextures(now, IS_MOBILE ? 25_000 : 60_000); // v220: telefonda kullanılmayan avatar dokusu daha erken bırakılır
+    }
+    if (!snapshot && now - memAt > 5000) {
+      memAt = now;
+      memWatch(now);
     }
     const dt = Math.min(clock.getDelta(), 0.05);
     frame(dt);
@@ -6511,7 +6598,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       .forEach((r) => {
         const st = r.st || {};
         if (!r.fig.group.visible && st.p !== 'd' && st.p !== 'r') return;
-        const rsk = st.k === 1 && st.p !== 'd' && st.p !== 'r' && Number.isFinite(r.fig.yaw) ? { sk: 1, sb: r3(wrapAng(r.fig.yaw)) } : {}; // v223: kaykaydaki oyuncu
+        const rsk = st.k === 1 && st.p !== 'd' && st.p !== 'r' && Number.isFinite(r.fig.yaw) ? { sk: 1, sb: r3(wrapAng(r.fig.yaw)) } : (st.k === 2 || st.k === 3) && st.p !== 'd' && st.p !== 'r' ? { gx: st.k, sb: r3(wrapAng(r.fig.yaw || 0)) } : {}; // v223: kaykaydaki oyuncu · v225: jetpack / uçan kaykay
         people.push(figShot(r.uid, r.fig, st.p === 'd' ? { c: r.uid, k: 0 } : st.p === 'r' ? { c: st.ro, k: st.rk || 1 } : rsk));
       });
     const cars = [];
@@ -6746,6 +6833,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       /* yoksay */
     }
     const shotBoards = [];
+    const shotGx = []; // v225: karedeki jetpack / uçan kaykaylar (paylaşılan parçalar atılmaz)
     const hsI = headSpot.intensity;
     headSpot.intensity = 0;
     const save = { pos: camera.position.clone(), quat: camera.quaternion.clone(), fov: camera.fov, aspect: camera.aspect, bb: camera.userData.billboardYaw, bbe: camera.userData.billboardEl, pr: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()), moon: moonL.position.clone(), moonT: moonL.target.position.clone() };
@@ -6896,6 +6984,14 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
             /* kaykay çizilemezse sadece kişi */
           }
         }
+        // v225: jetpack (gx 2) / uçan kaykay (gx 3)
+        if (!car && !f.sitting && (p.gx === 2 || p.gx === 3)) {
+          try {
+            shotGadget(scene, f, p, groundY(f.x, f.z)).forEach((o) => shotGx.push(o));
+          } catch {
+            /* çizilemezse sadece kişi */
+          }
+        }
         labels.push({ f, says: p.says || [], self: i === 0 });
       });
       npcs.forEach((n) => {
@@ -6939,6 +7035,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       }
       return c2.toDataURL('image/jpeg', 0.86);
     } finally {
+      shotGx.forEach(disposeGadget);
       shotBoards.forEach((b) => {
         scene.remove(b);
         b.traverse((o) => {
@@ -7237,7 +7334,17 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     },
     pause() {
       paused = true;
+      // v225: arka plana geçerken çökme kaydına "arka planda" işareti (işletim sistemi arka planda kapatırsa çökme sayılmasın)
+      try {
+        const m = JSON.parse(localStorage.getItem('neon.mem') || 'null');
+        if (m) localStorage.setItem('neon.mem', JSON.stringify({ ...m, vis: 0, at: Date.now() }));
+      } catch {
+        /* yoksay */
+      }
     },
+    // v225: bu açılıştan önceki oturum beklenmedik kapandıysa son bellek durumu (yoksa null)
+    crashInfo: () => lastCrash,
+    memNow: () => memStat(),
     setLite(on) {
       lite = Boolean(on);
     },
@@ -7245,6 +7352,35 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       paused = false;
       clock.getDelta();
       first = true;
+      bgT = 0;
+      // v225: arka plandayken yolcu olduğum araba gittiyse / kaybolduysa: koltuğa hemen otur ya da hemen in
+      // (eskiden araba ilerlemiş, biz eski yerde oturur duruşta kalıyorduk)
+      try {
+        if (self.ride && !driving) {
+          if (rideCar()) stepRide(0);
+          else {
+            rideEnd();
+            onEvent?.({ type: 'rideLost' });
+          }
+        }
+      } catch {
+        /* yoksay */
+      }
+    },
+    // v225: uygulama arka plandayken (sahne durur) yolcuysam koltuğum arabayla gitsin — konum kaydı da
+    // arabayla birlikte gider (CityScreen tick'i arka planda sadece bunun için çalışır)
+    bgTick() {
+      if (!paused || !self.ride || driving) return false;
+      const now = performance.now();
+      const dt = bgT ? Math.min(1.5, (now - bgT) / 1000) : 0.1;
+      bgT = now;
+      try {
+        updateRemoteCars(dt);
+        stepRide(dt);
+      } catch {
+        return false;
+      }
+      return Boolean(self.ride);
     },
     // v157.9: şehir başka bir ekranın (ev, işletme, karargah düzenleme) arkasında beklerken ekran
     // kartındaki kopyalar bırakılır (işlemcideki veri kalır; dönüşte görünenler yeniden yüklenir)
@@ -8118,6 +8254,14 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     haracActive: () => Boolean(harac),
     dispose() {
       engineGone = true;
+      if (!snapshot) {
+        memClean(); // v225: şehirden düzgün çıkıldı — çökme sayılmaz
+        try {
+          window.removeEventListener('pagehide', memClean);
+        } catch {
+          /* yoksay */
+        }
+      }
       extras?.dispose(); // v219
       haracFinish();
       try {

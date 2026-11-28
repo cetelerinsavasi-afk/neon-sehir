@@ -1,7 +1,7 @@
 @echo off
 REM Neon Sehir v225 - admin araclari: jetpack + ucan kaykay (Arabalarim > Motor, sadece admin).
 REM 0) dosyalari proje klasorune kopyala  1) testler  2) derleme  3) fonksiyonlar  4) commit  5) push  6) Cloudflare
-REM RTDB kurali degisti (city/p k: 0-3). Firestore kurallari ve fonksiyonlar DEGISMEDI. Herhangi bir adim hata verirse durur.
+REM RTDB kurali (city/p k: 0-3) ve fonksiyonlar (cityPhoto: gx) degisti. Firestore kurallari DEGISMEDI. Herhangi bir adim hata verirse durur.
 setlocal
 set "KAYNAK=%~dp0dosyalar"
 set "PROJE=%USERPROFILE%\Downloads\neon-sehir"
@@ -38,8 +38,8 @@ call npm run build
 if errorlevel 1 goto hata
 
 echo.
-echo === 3/6  RTDB kurallari yayinlaniyor (jetpack / ucan kaykay: k 2-3)
-call npx firebase deploy --only database
+echo === 3/6  RTDB kurallari + fonksiyonlar yayinlaniyor (jetpack / ucan kaykay: k 2-3, fotografta gx)
+call npx firebase deploy --only database,functions
 if errorlevel 1 goto hata
 
 echo.

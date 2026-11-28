@@ -67,6 +67,206 @@ export function poseSkater(M3) {
   }
 }
 
+
+// =============================================================================
+// v225 — ADMİN ARAÇLARI: jetpack + uçan kaykay modelleri (oyunda, başka oyuncularda ve fotoğraf karesinde aynı).
+// Geometri / malzemeler modül başına bir kez kurulur ve paylaşılır (userData.shared) — her oyuncu / fotoğraf için
+// yeniden yaratılıp bellek doldurmasın. Paylaşılmayan tek şey uçan kaykayın yer ışığının malzemesi (saydamlığı oynar).
+// =============================================================================
+let GXR = null;
+const gxRes = () => {
+  if (GXR) return GXR;
+  const T = THREE,
+    M = (c, r, m) => new T.MeshStandardMaterial({ color: c, roughness: r, metalness: m }),
+    G = (c, o) => new T.MeshBasicMaterial({ color: c, transparent: !0, opacity: o, blending: T.AdditiveBlending, depthWrite: !1 });
+  GXR = {
+    m: { body: M(`#262a33`, 0.5, 0.5), tank: M(`#cfd4dc`, 0.22, 0.9), noz: M(`#3a3d44`, 0.35, 0.85), cyan: new T.MeshBasicMaterial({ color: `#19e8ff` }), fo: G(`#ff8a1e`, 0.8), fi: G(`#fff1a8`, 0.95), deck: M(`#121419`, 0.3, 0.7), grip: M(`#5b1fb8`, 0.7, 0.1), pad: G(`#19e8ff`, 0.9) },
+    g: {
+      plate: new T.BoxGeometry(0.34, 0.42, 0.1),
+      tank: new T.CylinderGeometry(0.075, 0.075, 0.44, 16),
+      cap: new T.SphereGeometry(0.075, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      noz: new T.CylinderGeometry(0.05, 0.07, 0.09, 14),
+      strip: new T.BoxGeometry(0.35, 0.03, 0.105),
+      fo: new T.ConeGeometry(0.065, 0.55, 12, 1, !0),
+      fi: new T.ConeGeometry(0.032, 0.3, 10, 1, !0),
+      deck: new T.CylinderGeometry(0.5, 0.5, 0.06, 36),
+      grip: new T.CylinderGeometry(0.47, 0.47, 0.012, 36),
+      rim: new T.TorusGeometry(0.5, 0.018, 8, 56),
+      pad: new T.CircleGeometry(0.13, 20),
+      glow: new T.CircleGeometry(0.75, 28),
+    },
+  };
+  return GXR;
+};
+const gxMesh = (geo, mat, parent) => {
+  const o = new THREE.Mesh(geo, mat);
+  o.userData.shared = !0;
+  parent.add(o);
+  return o;
+};
+export function makeJetpack() {
+  const R = gxRes(),
+    g = new THREE.Group();
+  gxMesh(R.g.plate, R.m.body, g).castShadow = !0;
+  const flames = [];
+  for (const x of [-0.11, 0.11]) {
+    const t = gxMesh(R.g.tank, R.m.tank, g);
+    t.position.set(x, 0.02, -0.1);
+    t.castShadow = !0;
+    gxMesh(R.g.cap, R.m.tank, g).position.set(x, 0.24, -0.1);
+    gxMesh(R.g.noz, R.m.noz, g).position.set(x, -0.245, -0.1);
+    const f = new THREE.Group();
+    f.position.set(x, -0.29, -0.1);
+    const o = gxMesh(R.g.fo, R.m.fo, f);
+    o.rotation.x = Math.PI;
+    o.position.y = -0.275;
+    const i = gxMesh(R.g.fi, R.m.fi, f);
+    i.rotation.x = Math.PI;
+    i.position.y = -0.15;
+    f.visible = !1;
+    g.add(f);
+    flames.push(f);
+  }
+  gxMesh(R.g.strip, R.m.cyan, g).position.y = 0.12;
+  g.rotation.order = `YXZ`;
+  g.userData.flames = flames;
+  g.visible = !1;
+  return g;
+}
+export function makeHoverboard() {
+  const R = gxRes(),
+    g = new THREE.Group();
+  const deck = gxMesh(R.g.deck, R.m.deck, g);
+  deck.scale.set(0.46, 1, 1.08);
+  deck.castShadow = !0;
+  const grip = gxMesh(R.g.grip, R.m.grip, g);
+  grip.scale.set(0.46, 1, 1.08);
+  grip.position.y = 0.036;
+  const rim = gxMesh(R.g.rim, R.m.cyan, g);
+  rim.rotation.x = Math.PI / 2;
+  rim.scale.set(0.46, 1.08, 1);
+  for (const z of [-0.33, 0.33]) {
+    const pad = gxMesh(R.g.pad, R.m.pad, g);
+    pad.rotation.x = Math.PI / 2;
+    pad.position.set(0, -0.032, z);
+  }
+  // yerdeki ışık halkası (zemine konur) — kendi malzemesi (saydamlık oynar), geometrisi paylaşılır
+  const gl = new THREE.Mesh(R.g.glow, new THREE.MeshBasicMaterial({ color: `#19e8ff`, transparent: !0, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: !1 }));
+  gl.userData.sharedGeo = !0;
+  gl.rotation.x = -Math.PI / 2;
+  gl.scale.set(0.7, 1.25, 1);
+  g.userData.glow = gl;
+  g.visible = !1;
+  gl.visible = !1;
+  return g;
+}
+// paylaşılan parçalara dokunmadan kaldır (sadece yer ışığının kendi malzemesi atılır)
+export function disposeGadget(g) {
+  if (!g) return;
+  g.removeFromParent();
+  const gl = g.userData.glow;
+  if (gl) {
+    gl.removeFromParent();
+    gl.material.dispose();
+  }
+}
+const jetFlames = (g, thrust, t) =>
+  g.userData.flames.forEach((f, i) => {
+    f.visible = thrust > 0.02;
+    if (!f.visible) return;
+    const fl = 0.85 + Math.sin(t * 47 + i * 2.1) * 0.1 + Math.sin(t * 23 + i) * 0.08;
+    f.scale.set(fl, (0.35 + thrust * 1.1) * fl, fl);
+  });
+// jetpack avatarın üst gövdesine takılır — eğilince / sallanınca sırttan ayrılmaz.
+// Yer: üst gövde parçasının sınır kutusunun arkası, boyunun %42'si (sırtın ortasının biraz altı).
+const JV = new THREE.Vector3(),
+  JQ = new THREE.Quaternion(),
+  JS = new THREE.Vector3();
+function jetAttachTo(g, m3, scene) {
+  const up = m3 && m3.root && m3.root.visible ? m3.upper : null;
+  if (!up) {
+    if (g.parent !== scene) scene.add(g);
+    return !1;
+  }
+  if (g.parent !== up || g.userData.m3 !== m3) {
+    const body = up.children.find((o) => o.isMesh && o.userData.avatar3d);
+    let y = 0.5,
+      zb = -0.2;
+    if (body?.geometry) {
+      const gb = body.geometry;
+      gb.boundingBox || gb.computeBoundingBox();
+      const b = gb.boundingBox;
+      y = b.min.y + (b.max.y - b.min.y) * 0.42;
+      zb = b.min.z;
+    }
+    up.add(g);
+    g.userData.m3 = m3;
+    up.updateWorldMatrix(!0, !1);
+    up.matrixWorld.decompose(JV, JQ, JS);
+    const k = 1 / (Math.abs(JS.x) || 1); // jetpack dünyadaki boyunu korusun
+    g.scale.setScalar(k);
+    g.position.set(0, y, zb - 0.05 * k); // plaka sırta değsin (plakanın önü yerelde +0,05)
+    g.rotation.set(0, 0, 0);
+  }
+  return !0;
+}
+// avatar 3D değilse (uzak / düz çizim): sahnede ayakların üstüne
+function jetPlaceIn(g, m3, scene, x, y, z, yaw, lean, thrust, t) {
+  jetFlames(g, thrust, t);
+  if (jetAttachTo(g, m3, scene)) return;
+  // yerel (0, 1, -0,17): önce eğilme (x), sonra yön (y) — avatarın kökü gibi ayaklardan döner
+  const yl = Math.cos(lean) + 0.17 * Math.sin(lean),
+    zl = Math.sin(lean) - 0.17 * Math.cos(lean);
+  g.scale.setScalar(1);
+  g.position.set(x + Math.sin(yaw) * zl, y + yl, z + Math.cos(yaw) * zl);
+  g.rotation.set(lean, yaw, 0);
+}
+function hvPlace(g, x, y, z, yaw, roll, floor, t) {
+  g.position.set(x, y, z);
+  g.rotation.set(0, yaw, 0);
+  g.rotateZ(roll);
+  const gl = g.userData.glow,
+    h = Math.max(0, y - floor);
+  gl.visible = g.visible && h < 4;
+  gl.position.set(x, floor + 0.03, z);
+  gl.rotation.set(-Math.PI / 2, 0, -yaw);
+  gl.material.opacity = Math.min(0.38, Math.max(0, 0.38 - h * 0.08)) * (0.85 + Math.sin(t * 6) * 0.15);
+}
+// fotoğraf karesi: kişinin jetpack'i (gx 2) / uçan kaykayı (gx 3). Eklenen nesneler döner (kare bitince disposeGadget).
+export function shotGadget(scene, f, p, floorY) {
+  const out = [];
+  if (p.gx === 2) {
+    const g = makeJetpack();
+    g.visible = !0;
+    const air = f.y - floorY > 0.35;
+    const yaw = Number.isFinite(p.sb) ? p.sb : Number.isFinite(p.yw) ? p.yw : 0;
+    jetPlaceIn(g, f.m3, scene, f.x, f.y, f.z, yaw, 0, air ? 0.75 : 0, 1.3);
+    if (air && f.m3?.root?.visible) {
+      try {
+        f.m3.legs.forEach((l, i) => {
+          l.hip.rotation.x = 0.12 + i * 0.08;
+          l.knee.rotation.x = 0.32;
+        });
+        f.m3.arms.forEach((a) => {
+          a.sh.rotation.z = a.sx * 0.38;
+          a.el.rotation.x = -0.25;
+        });
+      } catch {}
+    }
+    out.push(g);
+  } else if (p.gx === 3) {
+    const g = makeHoverboard();
+    g.visible = !0;
+    const yaw = Number.isFinite(p.sb) ? p.sb : 0;
+    scene.add(g);
+    scene.add(g.userData.glow);
+    hvPlace(g, f.x, f.y - 0.05, f.z, yaw, 0, floorY, 0.8);
+    if (f.m3?.root?.visible) poseSkater(f.m3);
+    out.push(g);
+  }
+  return out;
+}
+
 export function installExtras(ctx) {
   const { container, scene, camera, self, me, W, keys, sound, camRay, ring, blockers, camPos, groundY, standY, blockedAt, canStand, freeNear } = ctx;
   const KEYH = [];
@@ -2576,152 +2776,11 @@ export function installExtras(ctx) {
   //   Telefon öncelikli: ekranda sadece joystick + düğmeler (ekranda hiçbir yerde klavye tuşu adı yazmaz);
   //   bilgisayarda aynı işler klavyeyle de yapılır.
   // Konum kaydında k: 2 (jetpack) / 3 (uçan kaykay) + y — başkaları da görür.
-  const GM = (c, r = 0.4, m = 0.5) => new T.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
-  const GLOW = (c, o = 0.85) => new T.MeshBasicMaterial({ color: c, transparent: !0, opacity: o, blending: T.AdditiveBlending, depthWrite: !1 });
-  const mkJet = () => {
-    const g = new T.Group();
-    const body = GM(`#262a33`, 0.5, 0.5),
-      tank = GM(`#cfd4dc`, 0.22, 0.9),
-      noz = GM(`#3a3d44`, 0.35, 0.85);
-    const plate = new T.Mesh(new T.BoxGeometry(0.34, 0.42, 0.1), body);
-    g.add(plate);
-    for (const x of [-0.11, 0.11]) {
-      const t = new T.Mesh(new T.CylinderGeometry(0.075, 0.075, 0.44, 16), tank);
-      t.position.set(x, 0.02, -0.1);
-      g.add(t);
-      const cap = new T.Mesh(new T.SphereGeometry(0.075, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), tank);
-      cap.position.set(x, 0.24, -0.1);
-      g.add(cap);
-      const n = new T.Mesh(new T.CylinderGeometry(0.05, 0.07, 0.09, 14), noz);
-      n.position.set(x, -0.245, -0.1);
-      g.add(n);
-    }
-    const strip = new T.Mesh(new T.BoxGeometry(0.35, 0.03, 0.105), new T.MeshBasicMaterial({ color: `#19e8ff` }));
-    strip.position.y = 0.12;
-    g.add(strip);
-    const fo = GLOW(`#ff8a1e`, 0.8),
-      fi = GLOW(`#fff1a8`, 0.95);
-    const flames = [];
-    for (const x of [-0.11, 0.11]) {
-      const f = new T.Group();
-      f.position.set(x, -0.29, -0.1);
-      const o = new T.Mesh(new T.ConeGeometry(0.065, 0.55, 12, 1, !0), fo);
-      o.rotation.x = Math.PI;
-      o.position.y = -0.275;
-      f.add(o);
-      const i = new T.Mesh(new T.ConeGeometry(0.032, 0.3, 10, 1, !0), fi);
-      i.rotation.x = Math.PI;
-      i.position.y = -0.15;
-      f.add(i);
-      f.visible = !1;
-      g.add(f);
-      flames.push(f);
-    }
-    g.traverse((o) => {
-      if (o.isMesh && o.material !== fo && o.material !== fi) o.castShadow = !0;
-    });
-    g.rotation.order = `YXZ`;
-    g.userData.flames = flames;
-    g.visible = !1;
-    return g;
-  };
-  // sırttaki yeri (avatarın göğüs hizasının arkası)
-  const jetFlames = (g, thrust, t) =>
-    g.userData.flames.forEach((f, i) => {
-      f.visible = thrust > 0.02;
-      if (!f.visible) return;
-      const fl = 0.85 + Math.sin(t * 47 + i * 2.1) * 0.1 + Math.sin(t * 23 + i) * 0.08;
-      f.scale.set(fl, (0.35 + thrust * 1.1) * fl, fl);
-    });
-  // v225: jetpack avatarın üst gövdesine takılır — eğilince / sallanınca sırttan ayrılmaz.
-  // Yer: üst gövde parçasının sınır kutusunun arkası, boyunun %42'si (sırtın ortasının biraz altı).
-  const JV = new V(),
-    JQ = new T.Quaternion(),
-    JS = new V();
-  const jetAttach = (g, m3) => {
-    const up = m3 && m3.root && m3.root.visible ? m3.upper : null;
-    if (!up) {
-      if (g.parent !== scene) scene.add(g);
-      return !1;
-    }
-    if (g.parent !== up || g.userData.m3 !== m3) {
-      const body = up.children.find((o) => o.isMesh && o.userData.avatar3d);
-      let y = 0.5,
-        zb = -0.2;
-      if (body?.geometry) {
-        const gb = body.geometry;
-        gb.boundingBox || gb.computeBoundingBox();
-        const b = gb.boundingBox;
-        y = b.min.y + (b.max.y - b.min.y) * 0.42;
-        zb = b.min.z;
-      }
-      up.add(g);
-      g.userData.m3 = m3;
-      up.updateWorldMatrix(!0, !1);
-      up.matrixWorld.decompose(JV, JQ, JS);
-      const k = 1 / (Math.abs(JS.x) || 1); // jetpack dünyadaki boyunu korusun
-      g.scale.setScalar(k);
-      g.position.set(0, y, zb - 0.05 * k); // plaka sırta değsin (plakanın önü yerelde +0,05)
-      g.rotation.set(0, 0, 0);
-    }
-    return !0;
-  };
-  // avatar 3D değilse (uzak / düz çizim): eski yöntem, sahnede ayakların üstüne
-  const jetPlace = (g, m3, x, y, z, yaw, lean, thrust, t) => {
-    jetFlames(g, thrust, t);
-    if (jetAttach(g, m3)) return;
-    // yerel (0, 1, -0,17): önce eğilme (x), sonra yön (y) — avatarın kökü gibi ayaklardan döner
-    const yl = Math.cos(lean) + 0.17 * Math.sin(lean),
-      zl = Math.sin(lean) - 0.17 * Math.cos(lean);
-    g.scale.setScalar(1);
-    g.position.set(x + Math.sin(yaw) * zl, y + yl, z + Math.cos(yaw) * zl);
-    g.rotation.set(lean, yaw, 0);
-  };
-  const mkHover = () => {
-    const g = new T.Group();
-    const deck = new T.Mesh(new T.CylinderGeometry(0.5, 0.5, 0.06, 36), GM(`#121419`, 0.3, 0.7));
-    deck.scale.set(0.46, 1, 1.08);
-    g.add(deck);
-    const grip = new T.Mesh(new T.CylinderGeometry(0.47, 0.47, 0.012, 36), GM(`#5b1fb8`, 0.7, 0.1));
-    grip.scale.set(0.46, 1, 1.08);
-    grip.position.y = 0.036;
-    g.add(grip);
-    const rim = new T.Mesh(new T.TorusGeometry(0.5, 0.018, 8, 56), new T.MeshBasicMaterial({ color: `#19e8ff` }));
-    rim.rotation.x = Math.PI / 2;
-    rim.scale.set(0.46, 1.08, 1);
-    g.add(rim);
-    const pm = GLOW(`#19e8ff`, 0.9);
-    for (const z of [-0.33, 0.33]) {
-      const pad = new T.Mesh(new T.CircleGeometry(0.13, 20), pm);
-      pad.rotation.x = Math.PI / 2;
-      pad.position.set(0, -0.032, z);
-      g.add(pad);
-    }
-    deck.castShadow = !0;
-    // yerdeki ışık halkası (zemine konur)
-    const gl = new T.Mesh(new T.CircleGeometry(0.75, 28), GLOW(`#19e8ff`, 0.32));
-    gl.rotation.x = -Math.PI / 2;
-    gl.scale.set(0.7, 1.25, 1);
-    g.userData.glow = gl;
-    g.visible = !1;
-    gl.visible = !1;
-    return g;
-  };
-  const hvPlace = (g, x, y, z, yaw, roll, floor, t) => {
-    g.position.set(x, y, z);
-    g.rotation.set(0, yaw, 0);
-    g.rotateZ(roll);
-    const gl = g.userData.glow,
-      h = Math.max(0, y - floor);
-    gl.visible = g.visible && h < 4;
-    gl.position.set(x, floor + 0.03, z);
-    gl.rotation.set(-Math.PI / 2, 0, -yaw);
-    gl.material.opacity = CL(0.38 - h * 0.08, 0, 0.38) * (0.85 + Math.sin(t * 6) * 0.15);
-  };
+  const jetPlace = (g, m3, x, y, z, yaw, lean, thrust, t) => jetPlaceIn(g, m3, scene, x, y, z, yaw, lean, thrust, t);
   const HOV_H = 1.1; // v225: uçan kaykay yerden bu kadar yukarıda süzülür
-  const jetM = mkJet();
+  const jetM = makeJetpack();
   scene.add(jetM);
-  const hovM = mkHover();
+  const hovM = makeHoverboard();
   scene.add(hovM);
   scene.add(hovM.userData.glow);
   // zemin: park rampaları / sahne / spor salonu 2. kat / çatılar / su yüzeyi
@@ -2916,7 +2975,7 @@ export function installExtras(ctx) {
     const F = gxFloor(self.x, self.z, me.y, GX.air ? 0.05 : 0.6);
     if (GX.air) {
       let ny = me.y + GX.vy * dt;
-      const top = Math.min(F.f + 150, 380);
+      const top = Math.min(F.f + 150, 290); // fotoğraf kaydı y ≤ 300
       if (ny > top) {
         ny = top;
         GX.vy = Math.min(GX.vy, 0);
@@ -2965,6 +3024,7 @@ export function installExtras(ctx) {
     me.z = self.z;
     me.moving = !GX.air && sp > 0.4;
     me.sitting = !1;
+    me.yaw = me.yawT = WR(GX.yaw); // fotoğraf / ağ da gerçek yönü görsün
     camFollow(dt, GX.yaw, sp > 1 || Math.abs(turn) > 0.1);
     ctx.setEye(1.55 + me.y);
     return !0;
@@ -3038,6 +3098,7 @@ export function installExtras(ctx) {
     me.y = GX.y + 0.05;
     me.moving = !1;
     me.sitting = !1;
+    me.yaw = me.yawT = WR(GX.yaw - Math.PI / 2); // yan duruş
     camFollow(dt, GX.yaw, !GX.air && Math.abs(GX.sp) > 1);
     ctx.setEye(1.55 + me.y);
     return !0;
@@ -3096,11 +3157,8 @@ export function installExtras(ctx) {
       return !1;
     }
     if (!e || e.k !== kk) {
-      if (e) {
-        e.o.removeFromParent();
-        e.o.userData.glow && scene.remove(e.o.userData.glow);
-      }
-      const o = kk === 2 ? mkJet() : mkHover();
+      if (e) disposeGadget(e.o);
+      const o = kk === 2 ? makeJetpack() : makeHoverboard();
       scene.add(o);
       o.userData.glow && scene.add(o.userData.glow);
       e = { k: kk, o, sy: null, py: null, vy: 0 };
@@ -3129,10 +3187,7 @@ export function installExtras(ctx) {
   };
   const remoteGadgetGone = (id) => {
     const e = RGX.get(id);
-    if (e) {
-      e.o.removeFromParent();
-      e.o.userData.glow && scene.remove(e.o.userData.glow);
-    }
+    if (e) disposeGadget(e.o);
     RGX.delete(id);
   };
   // sağdaki düğmeler: jetpack → YÜKSEL / ALÇAL (helikopterinkiler, pr) · uçan kaykay → ZIPLA / TURBO
@@ -3302,7 +3357,7 @@ export function installExtras(ctx) {
     try {
       RSK.forEach((b) => scene.remove(b));
       [...RGX.keys()].forEach(remoteGadgetGone); // v225
-      [jetM, hovM, hovM.userData.glow].forEach((o) => o.removeFromParent());
+      [jetM, hovM].forEach(disposeGadget);
       scene.remove(parked);
       RSK.clear();
       if (HN.mine) heliRelease();
@@ -3335,6 +3390,12 @@ export function installExtras(ctx) {
     gadgetState: () => (GX.on ? { kind: GX.kind, air: GX.air, fuel: GX.fuel } : null),
     // v223: fotoğraf — kaykaydaysam kaykayın yönü (sb), avatarın gövde yönü (yw) ve duruş (sk: 2 çömelik, 1 itiyor)
     skShot: () => {
+      // v225: jetpack (gx 2) / uçan kaykay (gx 3) — yön (sb) ve avatarın gerçek gövde yönü (yw); eskiden fotoğrafta
+      // jetpack görünmüyor, avatar eski yönüyle (çoğu zaman ters) çıkıyordu
+      if (GX.on) {
+        const sb = Math.round(WR(GX.yaw) * 1000) / 1000;
+        return { gx: GX.kind === `jet` ? 2 : 3, sb, yw: GX.kind === `jet` ? sb : Math.round(WR(GX.yaw - Math.PI / 2) * 1000) / 1000 };
+      }
       if (!SK.on) return null;
       const sb = WR(SK.air ? SK.ayaw + SK.spin : SK.yaw),
         push = SK.pushing && !SK.air;
