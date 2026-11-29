@@ -5402,7 +5402,9 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       if (ep && EV.ml.blocked(ep.x, ep.z, Math.min(r, 0.3), evY)) return Infinity;
     }
     const m = W.modeAt(x, z);
-    let t = 0;
+    // v229: şehir dışında engel yoksa "yer 0 m" varsayılmaz (vadide / nehir kanyonunda zemin 0'ın altında —
+    // uçan kaykay görünmez duvara takılıyordu)
+    let t = -Infinity;
     if (m === 'city') t = Math.max(hCell(x - r, z - r), hCell(x + r, z - r), hCell(x - r, z + r), hCell(x + r, z + r), hCell(x, z));
     else if (W.outerWalkBlocked(x, z, Math.min(r, 0.3), m, walkHint)) t = Infinity;
     if (t < Infinity && hitsParked(x, z)) t = Math.max(t, (groundY(x, z) || 0) + 1.7);

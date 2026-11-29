@@ -38,3 +38,8 @@ Firestore: yeni okuma / yazma yok. Açılışa ek yük yok.
 - İnşaat alanındaki iş makinesi "NEON TOWER" tabelasının önünden tuğlalar ile konteynerlerin arasına taşındı.
 - Teknoloji Üssü: dükkân bölümü dev cam kubbe (iskeletli, içi her yerden görünür), girişte camlı hava kilidi tüneli; kule kubbenin tepesinden yükseliyor.
 - Jetpack: dönüşte yana yatma, hızlıyken süpermen duruşu, kalkışta alev patlaması + toz, havada hafif salınım, yere yaklaşırken dizler hazırlanır, inişte yaylanma.
+
+## v229 — üçüncü tur
+- Haber ajansının lobi kuşağındaki kayan haber bandı (basık görünen "NEON 24" dokusu) düz kırmızı bant + düzgün yazı oldu.
+- Şehir dışında (nehir kanyonu, vadiler) uçan kaykay / jetpack görünmez duvara takılmıyor: engel yokken zemin 0 m varsayılıyordu.
+- Uçan kaykay çatıda binanın içine gömülmüyor (salınımla çatı yüzeyi kaçırılıyordu); bir şekilde içeride kalınırsa serbestçe çıkılır (jetpack için de).

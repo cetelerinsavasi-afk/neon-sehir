@@ -1758,8 +1758,9 @@ export function buildHaberVenue(lot) {
   tb.userData.roofOk = true; // çatısında durulur
   // lobi üstü kuşak + kayan haber bandı (kırmızı)
   P.high.box(bw + 0.3, 0.9, bd + 0.3, M('#0c1222', 0.5, 0.3), 0, extH - 0.2, RZ);
-  const band = newsScreenTex('haber_band', 'NEON 24', 'CANLI', '#c8141e', '#7a0a12');
-  P.high.mesh(new THREE.PlaneGeometry(bw + 0.1, 0.62), new THREE.MeshBasicMaterial({ map: band, toneMapped: false }), 0, extH + 0.25, FRONT + 0.17, 0, { cast: false });
+  // v229: kayan haber bandı — ekran dokusu 18 m'lik banda gerilip basık görünüyordu; düz kırmızı bant + düzgün yazı
+  P.high.box(bw + 0.1, 0.62, 0.04, glowMat('#c8141e', 1.1), 0, extH - 0.06, FRONT + 0.15, { cast: false });
+  P.high.sign('haber_band2', 'CANLI  •  NEON 24  •  SON DAKİKA  •  NEON HABER AJANSI', 0.5, 0, extH + 0.25, FRONT + 0.19, 0, { color: '#ffffff', font: '900 110px Arial, sans-serif', light: false });
   // cephede dev LED ekran
   const scr = newsScreenTex('haber_led', 'NEON HABER', 'CANLI', '#c8141e', '#7a0a12');
   P.high.box(11.4, 6.6, 0.35, M('#0a0d14', 0.4, 0.5), -2.2, 9.2, FRONT - 0.42);

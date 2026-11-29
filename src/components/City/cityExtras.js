@@ -361,7 +361,8 @@ export function installExtras(ctx) {
       later = !1;
     if (surfProbe) {
       try {
-        const py = surfProbe(x, z, r.bt + 4.5, r.bt - 3.5, !0); // kutunun 4,5 m üstü: kule / anten → duvar
+        // helikopter dışında bölge haritası hemen kurulur (bir kez) — tahmini yüzeyle çatıya gömülme olmasın
+        const py = surfProbe(x, z, r.bt + 4.5, r.bt - 3.5, !0, !HX.on); // kutunun 4,5 m üstü: kule / anten → duvar
         if (py === undefined) later = !0; // bölge haritası henüz yok → bu kare eski tahmin, önbelleğe yazılmaz
         else if (py != null) {
           y = py;
@@ -3178,6 +3179,7 @@ export function installExtras(ctx) {
     // v228: yükseklik bilen çarpışma (alçak engellerin üstünden uçulur / çatıda yürünür — görünmez duvar yok)
     if (!GX.air) ok = GX.roof?.pseudo ? !0 : gxFree(nx, nz, me.y, 0.6);
     else ok = gxFree(nx, nz, me.y, 0.05);
+    if (!ok && !gxFree(self.x, self.z, me.y, GX.air ? 0.05 : 0.6)) ok = !0; // v229: içinde kaldıysak çıkılabilsin
     if (ok) {
       self.x = nx;
       self.z = nz;
@@ -3275,7 +3277,9 @@ export function installExtras(ctx) {
       nx = self.x + dx * GX.sp * dt,
       nz = self.z + dz * GX.sp * dt;
     // v228: kaykayın altı (GX.y − 0,1) engelin üstündeyse geçer — arabanın / bankın üstünden atlanır
-    if (gxFree(nx, nz, GX.y - 0.1, 0.05)) {
+    // v229: bir şekilde engelin içinde kaldıysak (çatıya gömülme) serbest çıkılır, sıkışılmaz
+    const stuckIn = !gxFree(self.x, self.z, GX.y - 0.1, 0.05);
+    if (stuckIn || gxFree(nx, nz, GX.y - 0.1, 0.05)) {
       self.x = nx;
       self.z = nz;
     } else {
@@ -3286,7 +3290,9 @@ export function installExtras(ctx) {
       }
       GX.sp *= -0.25;
     }
-    const F = gxFloor(self.x, self.z, GX.y - HOV_H),
+    // v229: tolerans 0,45 — salınımla kaykay çatı yüzeyinin birkaç cm altına inince çatı "yok" sayılıyor, kaykay
+    // binanın içine gömülüyordu
+    const F = gxFloor(self.x, self.z, GX.y - HOV_H, GX.air ? 0.05 : 0.45),
       want = F.f + HOV_H + Math.sin(GX.t * 2.4) * 0.07;
     if (!GX.air) {
       if (want < GX.y - 0.9) {
@@ -3670,7 +3676,7 @@ export function installExtras(ctx) {
     // v223: fotoğraf karesinde canlı kaykaylar gizlenir (karedeki kaykaylar çekim anından çizilir)
     shotHide: () => [board, parked, ...RSK.values(), jetM, hovM, hovM.userData.glow, ...[...RGX.values()].flatMap((e) => [e.o, e.o.userData.glow].filter(Boolean))],
     // DEV (önizleme testleri): çatı / engel sorguları
-    ...(import.meta.env?.DEV ? { __dbg: { roofs, roofAt, roofHit, surfAt, wallHit, gxFree, RF, GX, gxOn, roofMeshes } } : {}),
+    ...(import.meta.env?.DEV ? { __dbg: { roofs, roofAt, roofHit, surfAt, wallHit, gxFree, gxFloor, RF, GX, gxOn, roofMeshes } } : {}),
     g: NX_g,
     w: NX_w,
     ys: NX_ys,
