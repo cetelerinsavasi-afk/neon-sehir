@@ -16,7 +16,7 @@
 // Kontrol: açılışta + açıkken 5 dakikada bir neon-flags.json (küçük statik dosya; Firestore /
 // RTDB okuması YOK). Dosya yoksa / bozuksa / minBuild yoksa hiçbir şey yapılmaz.
 // =============================================================================
-export const BUILD = 226; // v226: karargahta 3D avatar, atma / kasma düzeltmeleri, açılış hızı · v220: park, pazar, La Marea…
+export const BUILD = 227; // v227: bölge akışı (uzak parçalar bellekte sıkıştırılır) · v226: karargahta 3D avatar, atma / kasma düzeltmeleri, açılış hızı · v220: park, pazar, La Marea…
 export const CHECK_MS = 5 * 60 * 1000;
 export const IDLE_MS = 3 * 60 * 1000;
 export const FIRST_TOUCH_MS = 30 * 1000;

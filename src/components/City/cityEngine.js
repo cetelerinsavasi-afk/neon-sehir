@@ -37,7 +37,8 @@ import { LOT_TYPES } from './cityPlan.js';
 import { VENUES as GAME_VENUES } from '../../../functions/venueLayouts.js';
 import { isPhotoNpc } from '../../../functions/storyNpcs.js'; // v168.1
 import { installExtras, makeSkateBoard, poseSkater, shotGadget, disposeGadget } from './cityExtras.js'; // v219: helikopter, toplar, kaykay, çatılar, spor salonu 2. kat
-import { pistOffAsphalt, PIST_SPOTS } from './world/pistPlan.js'; // v219: pistte asfalt dışı (çim) yavaşlatır · pist girişi
+import { pistOffAsphalt, PIST_SPOTS } from './world/pistPlan.js';
+import { streamSupported, packable, packGeometry, unpackGeometry, hotRange, coldRange } from './chunkStream.js'; // v227: bölge akışı (bellek) // v219: pistte asfalt dışı (çim) yavaşlatır · pist girişi
 
 const IS_ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
 const IS_MOBILE = IS_ANDROID || (typeof navigator !== 'undefined' && /iPhone|iPad|Mobile/i.test(navigator.userAgent || ''));
@@ -883,7 +884,7 @@ function slimGeometries(root) {
 const rW = (v) => v?.room?.hw ?? VROOM.W / 2;
 const rD = (v) => v?.room?.hd ?? VROOM.D / 2;
 const rH = (v) => v?.room?.h ?? VROOM.H;
-export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 'Sen', spawn = 'ev', onInteract, onTick, onReady, onEvent, onPlayerTap, snapshot = false, world = null, guest = false, cityAction = null, skateState = null, sharedNet = null, admin = false } = {}) {
+export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 'Sen', spawn = 'ev', onInteract, onTick, onReady, onEvent, onPlayerTap, snapshot = false, world = null, guest = false, cityAction = null, skateState = null, sharedNet = null, admin = false, stream = false } = {}) {
   let extras = null; // v219: cityExtras.js (helikopter, toplar, kaykay…)
   // snapshot: ekran dışı, döngüsüz motor — sadece paylaşılan şehir fotoğraflarını çizer (CityPhoto)
   // v147.1: telefonda logaritmik derinlik KAPALI (GPU'nun erken derinlik testini bozuyor → çok yavaş)
@@ -1585,6 +1586,225 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       o.matrixWorldAutoUpdate = false;
     });
   });
+
+  // --- v227 BÖLGE AKIŞI (bkz. chunkStream.js) ---------------------------------------------
+  // Uzaktaki birleşik parçalar (şehir 32 m / dış dünya 96 m kareleri) bellekte sıkıştırılmış hâlde
+  // bekler, yaklaşınca açılır. Kurallar:
+  //  • sadece canlı şehir motorunda, telefonda ve tarayıcı destekliyorsa (localStorage 'neon.noStream'='1' → kapalı)
+  //  • parça ancak ekran kartından da bırakılmışsa (gone) ve en az 20 sn görünmediyse soğutulur
+  //  • şehrin parçaları sen şehirdeyken HİÇ soğutulmaz (şehir içi ışınlanma / harita tıklaması anında)
+  //  • hızlı araçta (otoyol, helikopter) ileriye hıza göre daha erken açılır (hotRange)
+  //  • ışınlanınca / fotoğraf çizilirken o yerin parçaları önce açılır
+  //  • karargah / ev / işletme şehrin üstündeyken (şehir örtülü) yakın çevre dışındaki her şey soğutulur
+  let streamOn = false;
+  try {
+    streamOn = Boolean(stream) && !snapshot && IS_MOBILE && streamSupported() && localStorage.getItem('neon.noStream') !== '1';
+  } catch {
+    streamOn = false;
+  }
+  const ST = { dead: false, holdUntil: 0, warm: 0, cool: 0, coldN: 0, savedMB: 0, pressureUntil: 0, sx: null, sz: null, st: 0, speed: 0, trimGen: 0 };
+  const cityMergedRoot = scene.getObjectByName('merged');
+  const streamItems = [];
+  if (streamOn) {
+    for (const c of cullItems) {
+      const o = c.o;
+      if (!o?.isMesh || o.isInstancedMesh || o.isSkinnedMesh) continue;
+      if (o.parent !== cityMergedRoot && o.parent !== W.mergedOuter) continue;
+      if (!packable(o.geometry)) continue;
+      c.st = true;
+      c.cityChunk = o.parent === cityMergedRoot;
+      streamItems.push(c);
+    }
+    if (!streamItems.length) streamOn = false;
+  }
+  // parçanın görünür olduğu en uzak mesafe (cull ile aynı kural, kısalan görüş / LOD dahil değil → kararlı)
+  // outside: oyuncu (ya da ışınlanılan yer) şehrin dışında mı — cull ile aynı: şehirdeyken dış dünya da şehir
+  // görüşüyle çizilir, dışarıdayken uzak görüşle
+  function streamLim(c, outside) {
+    const t = CITY_TIERS[tier];
+    const extra = view2d() ? topCur.dist * 1.2 : 0; // kuş bakışında görüş daha geniş
+    // şehirdeyken dış dünya için de uzak görüşün %70'i: şehirden çıkınca (görüş birden uzar) parçalar zaten açık olsun
+    const far = Math.max(t.view, OUTER_VIEW[tier] || 300);
+    const lim = (c.outer ? (outside ? far : Math.max(t.view, far * 0.7)) : t.view + 60) + extra;
+    if (c.lod === 'near') return Math.min(lim, LOD_NEAR0 * TIER_LOD[tier] + extra);
+    return lim + (c.r || 0);
+  }
+  async function warmChunk(c) {
+    if (!c.cold || c.busy || ST.dead) return;
+    c.busy = true;
+    ST.warm += 1;
+    try {
+      const parts = await unpackGeometry(c.pack);
+      if (ST.dead) return;
+      const g = c.o.geometry;
+      Object.keys(g.attributes).forEach((k) => g.deleteAttribute(k));
+      g.setIndex(null);
+      for (const p of parts) {
+        if (p.name === '__index') g.setIndex(new THREE.BufferAttribute(p.array, 1));
+        else g.setAttribute(p.name, new THREE.BufferAttribute(p.array, p.itemSize, p.normalized));
+      }
+      if (c.bs) g.boundingSphere = c.bs;
+      if (c.bb) g.boundingBox = c.bb;
+      ST.savedMB -= (c.pack.raw - c.pack.blob.size) / 1e6;
+      c.pack = null;
+      c.cold = false;
+      c.hotAt = performance.now();
+      ST.coldN -= 1;
+      // yerine konur; görünür olması her zamanki gibi (cull: yakından uzağa, bütçeyle)
+      if (c.par && c.o.parent !== c.par) c.par.add(c.o);
+      c.gone = true;
+      c.o.visible = false;
+    } catch (err) {
+      console.warn('[akış] parça açılamadı:', err);
+      // geçici hata olabilir: bir sonraki turda yeniden denenir (en çok 3 kez)
+      c.failN = (c.failN || 0) + 1;
+      if (c.failN >= 3) c.st = false;
+    } finally {
+      c.busy = false;
+      ST.warm -= 1;
+    }
+  }
+  async function coolChunk(c) {
+    if (c.cold || c.busy || !c.gone || ST.dead) return;
+    c.busy = true;
+    ST.cool += 1;
+    try {
+      const g = c.o.geometry;
+      if (!packable(g)) {
+        c.st = false;
+        return;
+      }
+      const pack = await packGeometry(g);
+      // sıkıştırma sürerken parça yeniden gerekli olduysa vazgeç (diziler hiç bırakılmadı)
+      if (ST.dead || !c.gone || c.want) return;
+      c.bs = g.boundingSphere ? g.boundingSphere.clone() : null;
+      c.bb = g.boundingBox ? g.boundingBox.clone() : null;
+      g.dispose(); // ekran kartı kopyası (varsa) da gider
+      Object.keys(g.attributes).forEach((k) => g.deleteAttribute(k));
+      g.setIndex(null);
+      // boş yer tutucu: sahneden çıkmış parçaya yanlışlıkla dokunan bir kod çökmesin
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+      g.boundingSphere = c.bs;
+      g.boundingBox = c.bb;
+      c.par = c.o.parent || c.par;
+      c.o.removeFromParent();
+      c.o.visible = false;
+      c.pack = pack;
+      c.cold = true;
+      ST.coldN += 1;
+      ST.savedMB += (pack.raw - pack.blob.size) / 1e6;
+    } catch (err) {
+      console.warn('[akış] parça sıkıştırılamadı:', err);
+      c.st = false; // bu parça bir daha denenmez (eskisi gibi bellekte kalır)
+    } finally {
+      c.busy = false;
+      ST.cool -= 1;
+    }
+  }
+  // cull'dan (≈0,2 sn'de bir) çağrılır
+  function streamTick(cx0, cz0, now, outside) {
+    if (!streamOn) return;
+    // oyuncunun yatay hızı (yumuşatılmış) — hızlı giderken ileriye daha erken açılır
+    if (ST.sx !== null && now > ST.st) {
+      const v = Math.hypot(self.x - ST.sx, self.z - ST.sz) / ((now - ST.st) / 1000);
+      ST.speed += ((v > 400 ? 0 : v) - ST.speed) * 0.35; // ışınlanma sıçraması hız sayılmaz
+    }
+    ST.sx = self.x;
+    ST.sz = self.z;
+    ST.st = now;
+    const want = [];
+    const slow = [];
+    const coolCand = [];
+    const pressure = now < ST.pressureUntil;
+    for (const c of streamItems) {
+      if (!c.st || c.busy) continue;
+      const d = Math.hypot(c.x - cx0, c.z - cz0);
+      const lim = streamLim(c, outside);
+      if (c.cold) {
+        if (d < hotRange(lim, ST.speed)) want.push([d - lim, c]);
+        else if (c.cityChunk && !outside) slow.push([d, c]); // şehre dönünce şehrin kalanı da yavaş yavaş açılır
+        continue;
+      }
+      c.want = d < hotRange(lim, ST.speed);
+      if (!c.gone || c.want) continue;
+      if (c.cityChunk && !outside) continue; // şehirdeyken şehir hep hazır
+      if (c.hotAt && now - c.hotAt < 30_000) continue; // yeni açılan parça hemen geri soğutulmaz
+      if (!c.hidT || now - c.hidT < EVICT_MS + 15_000) continue;
+      if (d > (pressure ? hotRange(lim, ST.speed) + 60 : coldRange(lim, ST.speed))) coolCand.push([d, c]);
+    }
+    if (want.length) {
+      want.sort((a, b) => a[0] - b[0]);
+      // görünür sınırın içinde bekleyen varsa (ışınlanma) daha çok parça aynı anda açılır
+      const max = want[0][0] < 0 ? 10 : 4;
+      for (const [, c] of want) {
+        if (ST.warm >= max) break;
+        warmChunk(c);
+      }
+      return; // açılacak parça varken soğutma beklesin (işlemci önce yakına)
+    }
+    if (slow.length && ST.warm < 2) {
+      slow.sort((a, b) => a[0] - b[0]);
+      for (const [, c] of slow) {
+        if (ST.warm >= 2) break;
+        warmChunk(c);
+      }
+      return;
+    }
+    if (coolCand.length && ST.cool < 3) {
+      coolCand.sort((a, b) => b[0] - a[0]); // en uzaktan başla
+      for (let i = 0; i < coolCand.length && ST.cool < 3; i++) coolChunk(coolCand[i][1]);
+    }
+  }
+  // (x, z) çevresindeki soğuk parçaları hemen aç (ışınlanma, fotoğraf). Bitince (en geç maxMs) döner.
+  async function streamEnsure(x, z, radius, maxMs = 3500) {
+    if (!streamOn) return;
+    const list = streamItems.filter((c) => c.cold && Math.hypot(c.x - x, c.z - z) < radius + (c.r || 0) + 40);
+    if (!list.length) return;
+    list.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+    const t0 = performance.now();
+    let i = 0;
+    const worker = async () => {
+      while (i < list.length && performance.now() - t0 < maxMs && !ST.dead) {
+        const c = list[i++];
+        if (c.busy) {
+          while (c.busy && performance.now() - t0 < maxMs) await new Promise((r) => setTimeout(r, 30));
+        }
+        if (c.cold) await warmChunk(c);
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+  }
+  function streamWarmAround(x, z) {
+    if (!streamOn) return;
+    const outside = W.modeAt(x, z) !== 'city';
+    const near = streamItems.filter((c) => c.cold && !c.busy && Math.hypot(c.x - x, c.z - z) < streamLim(c, outside) + 60).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+    near.slice(0, 24).forEach((c) => warmChunk(c)); // kalanı streamTick sırayla açar
+    // ışınlanılan yerde soğuk parça varsa en çok 0,7 sn eski kare ekranda kalır (bina "sonradan belirmesin")
+    if (near.length) ST.holdUntil = performance.now() + 700;
+  }
+  // şehir örtülüyken (karargah / ev / işletme): yakın çevre (görüş mesafesi) dışındaki her şey soğutulur.
+  // Motor durduğu için kendi zamanlayıcısıyla, parça parça; şehre dönülünce (streamResume) durur.
+  async function streamTrim() {
+    if (!streamOn) return;
+    const gen = ++ST.trimGen;
+    const outside = W.modeAt(self.x, self.z) !== 'city';
+    const list = streamItems
+      .filter((c) => c.st && !c.cold && c.gone)
+      .map((c) => [Math.hypot(c.x - self.x, c.z - self.z), c])
+      .filter(([d, c]) => d > streamLim(c, outside) + 40)
+      .sort((a, b) => b[0] - a[0]);
+    for (const [, c] of list) {
+      if (gen !== ST.trimGen || ST.dead) return;
+      c.want = false;
+      c.hotAt = 0;
+      await coolChunk(c);
+      await new Promise((r) => setTimeout(r, 4));
+    }
+  }
+  function streamResume() {
+    ST.trimGen += 1;
+    streamWarmAround(self.x, self.z);
+  }
 
   // --- yürüme ızgarası ------------------------------------------------------------
   // v157: şehir ızgarası kumsal, deniz, marina ve otoyol ağzını da kapsar (şehrin dışı outerWorld'de)
@@ -6177,6 +6397,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     pendingShow.length = 0;
     const evict = []; // v173: bırakılacaklar tur sonunda, tek sahne taramasıyla
     for (const c of cullItems) {
+      if (c.cold) continue; // v227: soğuk parça (bellekte sıkıştırılmış) sahnede değil — streamTick açar
       const dc = Math.hypot(c.x - cx0, c.z - cz0);
       const lim = c.outer ? view : Math.min(view, (t.view + 60) * (view2d() ? 1 : viewK));
       // v157.2 LOD: küçük eşyalar yakında tam model, ortada renkli kutu, uzakta yok
@@ -6218,6 +6439,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       const liveTex = () => (live ||= liveTextures());
       evict.forEach((c) => evictGpu(c.o, liveTex));
     }
+    streamTick(cx0, cz0, now, outside); // v227: bölge akışı
     scene.fog.near = Math.min(view * 0.6 * fogK, view);
     scene.fog.far = view + 20;
     if (Math.abs(camera.far - (view + 60)) > 1) {
@@ -6381,6 +6603,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     return { tex: inf.memory?.textures || 0, geo: inf.memory?.geometries || 0, prog: inf.programs?.length || 0, heap: pm ? Math.round(pm.usedJSHeapSize / 1e6) : null, lim: pm ? Math.round(pm.jsHeapSizeLimit / 1e6) : null };
   };
   function memPressure(now, why) {
+    ST.pressureUntil = now + 45_000; // v227: bellek baskısında uzak parçalar daha erken soğutulur
     for (const c of cullItems) if (!c.keep && !c.gone && !c.o.visible && c.hidT) c.hidT = 1; // sonraki tur hemen bırakılır
     cull(true);
     sweepAvatarTextures(now, 5000);
@@ -6408,7 +6631,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       memSaveAt = now;
       try {
         const st = driving ? 'sürüş' : self.ride ? 'yolcu' : curVenue ? 'mekân' : 'yürüyüş';
-        localStorage.setItem('neon.mem', JSON.stringify({ at: Date.now(), up: Math.round((now - memT0) / 1000), ...m, pl: remotes.size, car: rcars.size, av: avCache.size, tier: CITY_TIERS[tier].name, drs: Math.round(drs * 100) / 100, st, vis: document.hidden ? 0 : 1, x: Math.round(self.x), z: Math.round(self.z) }));
+        localStorage.setItem('neon.mem', JSON.stringify({ at: Date.now(), up: Math.round((now - memT0) / 1000), ...m, pl: remotes.size, car: rcars.size, av: avCache.size, tier: CITY_TIERS[tier].name, drs: Math.round(drs * 100) / 100, st, vis: document.hidden ? 0 : 1, cold: ST.coldN, svd: Math.round(ST.savedMB), x: Math.round(self.x), z: Math.round(self.z) }));
       } catch {
         /* yoksay */
       }
@@ -6467,6 +6690,14 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       return;
     }
     const now = performance.now();
+    // v227: ışınlanılan yerin parçaları açılırken (en çok 0,7 sn) eski kare ekranda kalır
+    if (ST.holdUntil) {
+      if (now < ST.holdUntil && ST.warm > 0) {
+        clock.getDelta();
+        return;
+      }
+      ST.holdUntil = 0; // açılan parçalar her zamanki gibi yakından uzağa görünür (cull bütçesi)
+    }
     // v157.4: telefonda oyuncu dururken (yürümüyor, sürmüyor, ekrana dokunmuyor) 30 kare/sn —
     // pil ve ısınma yarıya iner; hareket başlayınca hemen tam hıza döner
     const still = IS_MOBILE && !driving && !self.ride && !self.target && !self.path && !me.moving && !drag && pointers.size === 0 && !Object.values(keys).some(Boolean);
@@ -6709,6 +6940,21 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function renderAtt(att, w, h) {
+    // v227: fotoğrafın çekildiği yerin (bellekte sıkıştırılmış) parçaları önce açılır — eksik bina çıkmasın
+    if (streamOn) {
+      const p0 = att?.people?.[0];
+      const px = Number(p0?.x ?? att?.cam?.px);
+      const pz = Number(p0?.z ?? att?.cam?.pz);
+      const cpx = Number(att?.cam?.px);
+      const cpz = Number(att?.cam?.pz);
+      const R = Math.max(CITY_TIERS[tier].view, OUTER_VIEW[tier] || 300) + 60;
+      try {
+        if (Number.isFinite(px) && Number.isFinite(pz)) await streamEnsure(px, pz, R);
+        if (Number.isFinite(cpx) && Number.isFinite(cpz) && Math.hypot(cpx - px, cpz - pz) > 30) await streamEnsure(cpx, cpz, R);
+      } catch {
+        /* açılamayan parça olursa fotoğraf yine çizilir */
+      }
+    }
     const tmpFigs = [];
     const tmpCars = new Map();
     const fbFigs = [];
@@ -7399,6 +7645,20 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     },
     // v157.9: şehir başka bir ekranın (ev, işletme, karargah düzenleme) arkasında beklerken ekran
     // kartındaki kopyalar bırakılır (işlemcideki veri kalır; dönüşte görünenler yeniden yüklenir)
+    // v227 — bölge akışı: şehir örtülünce uzaklar soğutulur, dönünce yakın çevre hemen açılır
+    streamTrim() {
+      streamTrim().catch(() => {});
+    },
+    streamResume() {
+      streamResume();
+    },
+    streamStats: () => {
+      // görünür mesafenin içinde kalmış soğuk parça (olmamalı; ışınlanmadan hemen sonra kısa süre olabilir)
+      let coldInView = 0;
+      const outside = W.modeAt(self.x, self.z) !== 'city';
+      for (const c of streamItems) if (c.cold && Math.hypot(c.x - self.x, c.z - self.z) < streamLim(c, outside) - (c.r || 0)) coldInView += 1;
+      return { on: streamOn, items: streamItems.length, cold: ST.coldN, coldInView, savedMB: Math.round(ST.savedMB * 10) / 10, warm: ST.warm, cool: ST.cool, speed: Math.round(ST.speed) };
+    },
     releaseGpu() {
       let live = null;
       const liveTex = () => (live ||= liveTextures()); // v173: sahne bir kez taranır
@@ -7441,6 +7701,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       self.camYaw = out; // kamera binanın önünde, sırtın binaya dönük
       me.faceYaw(out); // v215: avatar da binadan dışarı bakar
       zoneKey = '__exit__';
+      streamWarmAround(self.x, self.z); // v227
     },
     teleport(x, z) {
       extras?.reset();
@@ -7462,6 +7723,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         myFj = null;
       }
       ridePend = null;
+      streamWarmAround(self.x, self.z); // v227: ışınlanılan yerin parçaları hemen açılır
     },
     walkTo,
     // v196 — 3 KATLI EV ----------------------------------------------------------------------
@@ -8269,6 +8531,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     haracActive: () => Boolean(harac),
     dispose() {
       engineGone = true;
+      ST.dead = true; // v227: süren açma / sıkıştırma işleri sonuçlarını bırakır
       if (!snapshot) {
         memClean(); // v225: şehirden düzgün çıkıldı — çökme sayılmaz
         try {

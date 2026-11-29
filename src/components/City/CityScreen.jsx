@@ -950,6 +950,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
         uid,
         guest: isGuest,
         admin: isAdminUid(uid), // v225: admin araçları (jetpack / uçan kaykay)
+        stream: true, // v227: bölge akışı — uzak parçalar bellekte sıkıştırılır (sadece telefonda)
         sharedNet: shared,
         cityAction: (p) => shopAction(p), // v219: kaykay kirası (shopAction › stable)
         skateState: () => ({ ...skateRef.current, until: Math.max(skateRef.current.until, skateLocalRef.current) }), // v221: kiralayınca hemen binilsin
@@ -999,7 +1000,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
           setTimeout(() => {
             try {
               const c = isAdminUid(uid) ? engineRef.current?.crashInfo?.() : null;
-              if (c && c.vis) flash(`⚠️ Önceki oturum kapandı · ${c.up} sn · doku ${c.tex} · geo ${c.geo} · shader ${c.prog}${c.heap ? ` · JS ${c.heap}/${c.lim} MB` : ''} · ${c.pl} oyuncu ${c.car} araç · ${c.st}`);
+              if (c && c.vis) flash(`⚠️ Önceki oturum kapandı · ${c.up} sn · doku ${c.tex} · geo ${c.geo} · shader ${c.prog}${c.heap ? ` · JS ${c.heap}/${c.lim} MB` : ''} · ${c.pl} oyuncu ${c.car} araç · ${c.st}${c.cold ? ` · akış ${c.cold} parça` : ''}`);
             } catch {
               /* yoksay */
             }
@@ -1143,6 +1144,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
       e.pause();
       e.hidden(true);
       e.releaseGpu?.();
+      e.streamTrim?.(); // v227: yakın çevre dışındaki şehir / dış dünya parçaları bellekte sıkıştırılır
       // v226: şehir arkada beklerken (karargah / ev / işletme) motor durduğu için kendi doku süpürmesi de
       // çalışmıyordu. Çevre dinlemesi bırakılınca (cityNet) giden oyuncuların avatar dokuları / 3D
       // görünümleri burada bırakılır → karargahta telefonun belleği rahatlar.
@@ -1222,6 +1224,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
     }
     if (!wasCovered.current || !e || !ready) return;
     wasCovered.current = false;
+    e.streamResume?.(); // v227: soğutma durur, kapının çevresi hemen açılır
     e.reclaim?.();
     e.hidden(false);
   }, [covered, ready]);
