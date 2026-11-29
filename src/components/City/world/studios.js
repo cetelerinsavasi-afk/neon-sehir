@@ -56,6 +56,9 @@ export function studioFront(e, c) {
   const wallC = K === 'resim' ? '#f6f1e7' : K === 'muzik' ? '#1a1424' : '#f4efe6';
   e.box(w - 0.1, H - 0.2, 0.06, M(K === 'muzik' ? '#120e1a' : wallC, 0.7), x, FY, z0 + 0.06);
   for (const s of [-1, 1]) e.box(0.06, H - 0.2, dep, M(wallC, 0.75), x + s * (hw - 0.06), FY, cz);
+  // v229: yan duvarlar ve arka duvar engel (eskiden içinden geçiliyordu) — ön (kapı) açık
+  for (const s of [-1, 1]) e.solid(x + s * (hw - 0.1), cz - 0.1, 0.12, dep / 2 - 0.1);
+  e.solid(x, z0 + 0.1, hw, 0.12);
   e.box(w, 0.08, dep, M(K === 'muzik' ? '#0e0b14' : '#f4efe6', 0.6), x, H - 0.1, cz);
   for (const s of [-0.3, 0.3]) e.box(0.08, 0.04, dep - 1, glowMat(K === 'muzik' ? '#d9b8ff' : '#fff4e6', 2.6), x + s * w, H - 0.16, cz, { cast: false });
   e.box(w - 0.4, 0.05, 0.05, glowMat(D.c, 2.4), x, H - 0.3, z0 + 0.12, { cast: false });

@@ -347,10 +347,7 @@ export function buildBankaVenue(lot) {
   const tb = P.high.blocker(bw - 1.2, H - extH, bd - 1.2, 0, extH, RZ);
   tb.userData.roofOk = true;
   // kulenin içi dolu koyu gövdesi zeminden başlıyor → lobi (oyundaki oda) onun içinde kalmasın
-  // gövde kutusu (0–H) ve gerçek cephenin zemin subasmanı (0–0,7 m: lobinin zeminini bele kadar dolduruyordu) kaldırılır
-  P.high.group.children
-    .filter((o) => o.isMesh && (Math.abs(o.position.y - H / 2) < 0.05 || (Math.abs(o.position.y - 0.35) < 0.02 && geoH(o) > 0.69 && geoH(o) < 0.71)))
-    .forEach((o) => o.removeFromParent());
+  P.high.group.children.filter((o) => o.isMesh && Math.abs(o.position.y - H / 2) < 0.05).forEach((o) => o.removeFromParent());
   P.high.box(bw - 1.3, H - extH, bd - 1.3, M('#121319', 0.9), 0, extH, RZ, { receive: false });
   for (let i = 0; i < 8; i++) {
     const fx = -bw / 2 + 0.8 + i * ((bw - 1.6) / 7);
@@ -1752,7 +1749,10 @@ export function buildHaberVenue(lot) {
   tower(P.high, { w: bw - 1.2, d: bd - 1.2, h: H, x: 0, z: RZ, style: 'cam_ofis', crown: '#38d1ff', seed: 2281, base: { h: extH } });
   P.high.solids.length = 0;
   P.high.blockers.length = 0;
-  P.high.group.children.filter((o) => o.isMesh && Math.abs(o.position.y - H / 2) < 0.05).forEach((o) => o.removeFromParent());
+  // v229: gövde kutusu (0–H) ve gerçek cephenin zemin subasmanı (0–0,7 m: lobinin zeminini bele kadar dolduruyordu) kaldırılır
+  P.high.group.children
+    .filter((o) => o.isMesh && (Math.abs(o.position.y - H / 2) < 0.05 || (Math.abs(o.position.y - 0.35) < 0.02 && geoH(o) > 0.69 && geoH(o) < 0.71)))
+    .forEach((o) => o.removeFromParent());
   P.high.box(bw - 1.3, H - extH, bd - 1.3, M('#1b2333', 0.9), 0, extH, RZ, { receive: false });
   const tb = P.high.blocker(bw - 1.2, H - extH, bd - 1.2, 0, extH, RZ);
   tb.userData.roofOk = true; // çatısında durulur
@@ -1896,26 +1896,81 @@ export function buildTeknoVenue(lot) {
   const { w, d } = lot;
   const venue = NEW_VENUES.tekno;
   P.base.floor('beton', w, d, 0, 0);
-  const extH = 6.4;
-  shell(P, { ext: glassExt('#0b2a3a'), extH, venue, doorKey: 'door_cam', vitrine: true, ceil: '#081018', noHigh: true });
-  P.lowInner.forEach((g) => g.children.forEach((o) => {
-    if (o.isMesh && o.geometry?.type === 'PlaneGeometry') o.material = GLASS();
-  }));
-  // cam salonun üst kuşağı (koyu metal) + ışık şeridi
-  P.high.box(BW, extH - LOWH, BD, M('#101b27', 0.35, 0.7), 0, LOWH, RZ);
-  P.high.box(BW + 0.04, 0.08, BD + 0.04, glowMat('#19e8ff', 2.2), 0, LOWH + 0.2, RZ, { cast: false });
-  // salonun çatısı + ışık halkası
-  P.high.box(BW + 0.6, 0.5, BD + 0.6, M('#0e1620', 0.4, 0.6), 0, extH, RZ);
-  P.high.box(BW + 0.62, 0.1, 0.1, glowMat('#19e8ff', 2.6), 0, extH + 0.25, FRONT + 0.31, { cast: false });
-  P.high.box(BW + 0.62, 0.1, 0.1, glowMat('#19e8ff', 2.6), 0, extH + 0.25, RZ - BD / 2 - 0.31, { cast: false });
+  // v229 — UZAY ÜSSÜ: dükkân bölümü dev CAM KUBBE (içi her yerden görünür), girişte camlı hava kilidi tüneli;
+  // kule kubbenin tepesinden yükselir. Kubbe 13,2 × 10,3 m (elips) → oda (18 × 14) içinde kalır.
+  const DRX = 13.2;
+  const DRZ = 10.3;
+  const DH = 7.8;
+  const extH = DH;
+  shell(P, { ext: () => {}, extH, venue, doorKey: 'door_cam', vitrine: true, noCeil: true, noHigh: true, ownWalls: true });
+  // odanın arka / yan duvar çarpışmaları kalkar (kubbenin içi serbest) — kubbenin kenarı engel
+  {
+    const W2 = ROOM.W / 2 + T / 2;
+    const zb = RZ - ROOM.D / 2 - T / 2;
+    P.base.solids = P.base.solids.filter((q) => !(Math.abs(q.o.position.z - zb) < 0.01 || (Math.abs(Math.abs(q.o.position.x) - W2) < 0.01 && Math.abs(q.o.position.z - RZ) < 0.01)));
+  }
+  const dome = new THREE.MeshStandardMaterial({ color: '#bff6ff', emissive: '#0d5a6a', emissiveIntensity: 0.35, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide });
+  const dm = P.high.mesh(new THREE.SphereGeometry(1, 48, 18, 0, PI * 2, 0, PI / 2), dome, 0, 0.16, RZ, 0, { cast: false, receive: false });
+  dm.scale.set(DRX, DH, DRZ);
+  dm.renderOrder = 6;
+  // kubbe iskeleti: meridyen kaburgaları + iki enlem halkası + taban halkası (ışıklı)
+  const rib = M('#d9e1ea', 0.25, 0.8);
+  const ellPt = (a, t) => new THREE.Vector3(Math.cos(a) * Math.cos(t) * DRX, 0.16 + Math.sin(t) * DH, RZ + Math.sin(a) * Math.cos(t) * DRZ);
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * PI * 2 + PI / 12;
+    const pts = [];
+    for (let q = 0; q <= 12; q++) pts.push(ellPt(a, (q / 12) * (PI / 2)));
+    P.high.mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.09, 6, false), rib, 0, 0, 0, 0, { cast: false });
+  }
+  for (const t of [0.42, 0.95]) {
+    const r = P.high.mesh(new THREE.TorusGeometry(1, 0.07 / Math.min(DRX, DRZ) / Math.cos(t), 6, 64), rib, 0, 0.16 + Math.sin(t) * DH, RZ, 0, { cast: false, rx: PI / 2 });
+    r.scale.set(DRX * Math.cos(t), DRZ * Math.cos(t), 1);
+  }
+  {
+    const base = P.high.mesh(new THREE.TorusGeometry(1, 0.035, 6, 72), glowMat('#19e8ff', 2.6), 0, 0.3, RZ, 0, { cast: false, rx: PI / 2 });
+    base.scale.set(DRX, DRZ, 1);
+    const curb = P.base.mesh(new THREE.CylinderGeometry(1, 1, 0.3, 72, 1, true), M('#1a2330', 0.35, 0.7), 0, 0.15, RZ, 0, { cast: false });
+    curb.scale.set(DRX, 1, DRZ);
+    // kubbe içi zemin (koyu, ışıklı halkalar) — oda zemininin çevresi
+    const fl = P.base.mesh(new THREE.CircleGeometry(1, 64), M('#0a1018', 0.35, 0.4), 0, 0.15, RZ, 0, { cast: false, rx: -PI / 2 });
+    fl.scale.set(DRX - 0.05, DRZ - 0.05, 1);
+    for (const k of [0.82, 0.95]) {
+      const rg = P.base.mesh(new THREE.RingGeometry(k - 0.006, k, 64), glowMat(k > 0.9 ? '#ff3fd1' : '#19e8ff', 1.8), 0, 0.152, RZ, 0, { cast: false, rx: -PI / 2 });
+      rg.scale.set(DRX, DRZ, 1);
+    }
+  }
+  // kubbenin kenarı engel (elipsin çevresinde kısa parçalar; önde hava kilidi açıklığı)
+  for (let k = 0; k < 32; k++) {
+    const a = ((k + 0.5) / 32) * PI * 2;
+    const x = Math.cos(a) * DRX;
+    const z = RZ + Math.sin(a) * DRZ;
+    if (z > RZ && Math.abs(x) < 2.4) continue;
+    const seg = (PI * 2 * Math.max(DRX, DRZ)) / 32 / 2 + 0.25;
+    P.base.solid(x, z, seg, 0.15, Math.atan2(-Math.cos(a) * DRZ, -Math.sin(a) * DRX)); // parça kenara teğet
+  }
+  // HAVA KİLİDİ: kapıdan kubbenin dışına camlı yarım tüp + kemerli ağız
+  const z0 = FRONT - 0.1;
+  const z1 = RZ + DRZ + 1.6;
+  const TL = z1 - z0;
+  const tube = P.high.mesh(new THREE.CylinderGeometry(1.8, 1.8, TL, 32, 1, true, PI / 2, PI), dome, 0, 0.16, (z0 + z1) / 2, 0, { cast: false, receive: false, rx: PI / 2 });
+  tube.renderOrder = 6;
+  for (let q = 0; q <= 3; q++) {
+    const rr = P.high.mesh(new THREE.TorusGeometry(1.82, 0.08, 6, 24, PI), q === 3 ? glowMat('#19e8ff', 2.6) : rib, 0, 0.16, z0 + (q / 3) * TL, 0, { cast: false });
+    void rr;
+  }
+  for (const sx of [-1, 1]) P.base.solid(sx * 1.95, (z0 + z1) / 2, 0.12, TL / 2);
+  P.high.sign('tekno_kule', 'TEKNOLOJİ ÜSSÜ', 0.62, 0, 2.35, z1 + 0.05, 0, { color: '#e9fdff', glow: '#19e8ff', font: '900 110px Arial, sans-serif', li: 8, ld: 14 });
   const sh = P.base.blockers.find((b) => b.userData.venueShell);
-  if (sh) sh.userData.roofAdd = 0.5;
-  // KULE: ince gövde (salonun arkasında yükselir), seyir küresi, verici direği
+  if (sh) sh.userData.roofAdd = 0; // kubbenin üstü: görünen yüzey (yoklama)
+  // KULE: kubbenin tepesinden yükselir — ince gövde, seyir küresi, verici direği
   const steel = M('#d9e1ea', 0.3, 0.75);
-  const TZ = RZ - 2.2;
+  const TZ = RZ;
   const { h: TH, pod: PODY } = TEKNO_TOWER;
-  P.high.cyl(1.9, 2.6, PODY, steel, 0, extH + 0.5, TZ, 20);
-  for (let y = extH + 4; y < PODY; y += 6) P.high.cyl(2.25, 2.25, 0.18, glowMat('#19e8ff', 1.8), 0, y, TZ, 20, { cast: false });
+  const TB = DH - 0.6;
+  P.high.cyl(3.2, 3.4, 0.6, M('#101b27', 0.35, 0.7), 0, TB - 0.2, TZ, 24);
+  P.high.cyl(3.3, 3.3, 0.08, glowMat('#ff3fd1', 2.4), 0, TB + 0.35, TZ, 24, { cast: false, open: true });
+  P.high.cyl(1.9, 2.6, PODY - TB, steel, 0, TB, TZ, 20);
+  for (let y = TB + 4; y < PODY; y += 6) P.high.cyl(2.25, 2.25, 0.18, glowMat('#19e8ff', 1.8), 0, y, TZ, 20, { cast: false });
   // seyir küresi (iki katlı disk, camlı kuşak)
   P.high.cyl(6.4, 3.0, 2.2, M('#e9edf2', 0.3, 0.7), 0, PODY - 2.2, TZ, 32);
   P.high.cyl(7.0, 6.4, 0.5, M('#e9edf2', 0.3, 0.7), 0, PODY, TZ, 32);
@@ -1929,7 +1984,6 @@ export function buildTeknoVenue(lot) {
   P.high.cyl(0.18, 0.35, 14, M('#c8141e', 0.5, 0.4), 0, TH - 0.2, TZ, 8);
   P.high.mesh(new THREE.SphereGeometry(0.5, 12, 8), glowMat('#ff2a3a', 3), 0, TH + 14, TZ, 0, { cast: false });
   P.high.mesh(new THREE.SphereGeometry(0.4, 10, 8), glowMat('#ff2a3a', 3), 0, PODY + 5.6, TZ + 2.4, 0, { cast: false });
-  P.high.sign('tekno_kule', 'TEKNOLOJİ ÜSSÜ', 1.2, 0, extH + 2.0, FRONT - 0.2, 0, { color: '#e9fdff', glow: '#19e8ff', font: '900 110px Arial, sans-serif', li: 8, ld: 14 });
   // İÇ: ışıklı ızgara zemin, tavanda ışık halkası, arka duvarda dev ekran, iki sergi kaidesi, sunucu dolapları
   const inn = P.int;
   const cy = glowMat('#19e8ff', 1.6);

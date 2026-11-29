@@ -681,7 +681,7 @@ const MOVE = {
 };
 // v222: mekân NPC'leri — yer / yön / oturma düzeltmeleri (oyunun mekân dosyası sunucuyla ortak, ona dokunulmaz)
 const NPC_FIX = {
-  karakol: { npc_komiser: { x: 5.8, z: -6.5, chair: true } }, // makam koltuğunda oturur
+  karakol: { npc_komiser: { x: 5.8, z: -6.5, chair: true }, npc_memur: { sit: 0.5, yaw: 0 } }, // makam koltuğunda oturur · v229: memur bankonun sandalyesinde oturur (ayakta duruyordu)
   silah_magazasi: { npc_silahci: { yaw: 0 } }, // iki vitrinin arasında kapıya / müşteriye dönük (eskiden yan duruyordu)
 };
 export function gameVenue(key, moveKey = key) {

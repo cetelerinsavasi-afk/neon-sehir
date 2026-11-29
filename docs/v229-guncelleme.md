@@ -29,3 +29,12 @@
 - Uçan kaykay: burun açısı, süzülürken açık kollar, hızlıyken zıplayınca 360° dönüş, inişte yaylanma.
 
 Firestore: yeni okuma / yazma yok. Açılışa ek yük yok.
+
+## v229 — ikinci tur
+- Uçan kaykaydan inince avatarın yamuk kalması düzeldi.
+- Müzik stüdyosu ve resim atölyesinin duvarlarından geçilemiyor (yan + arka duvar engel).
+- Haber ajansının zemini gerçekten düzeldi (kulenin 0,7 m'lik taban kütlesi lobinin içini dolduruyordu).
+- Karakoldaki Memur Kemal bankonun sandalyesinde oturuyor.
+- İnşaat alanındaki iş makinesi "NEON TOWER" tabelasının önünden tuğlalar ile konteynerlerin arasına taşındı.
+- Teknoloji Üssü: dükkân bölümü dev cam kubbe (iskeletli, içi her yerden görünür), girişte camlı hava kilidi tüneli; kule kubbenin tepesinden yükseliyor.
+- Jetpack: dönüşte yana yatma, hızlıyken süpermen duruşu, kalkışta alev patlaması + toz, havada hafif salınım, yere yaklaşırken dizler hazırlanır, inişte yaylanma.

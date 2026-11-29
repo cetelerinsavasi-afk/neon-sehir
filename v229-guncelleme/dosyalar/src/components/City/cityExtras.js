@@ -2131,7 +2131,14 @@ export function installExtras(ctx) {
       hovM.visible = !1;
       hovM.userData.glow.visible = !1;
       try {
-        me.m3?.root && (me.m3.root.rotation.x = 0);
+        // v229: burun açısı (z) ve yatış (x) sıfırlanır — inince avatar yamuk kalıyordu
+      if (me.m3?.root) {
+        me.m3.root.rotation.x = 0;
+        me.m3.root.rotation.z = 0;
+      }
+      GX.trick = null;
+      GX.land = 0;
+      GX.pitch = 0;
       } catch {}
     }
     BB.held = !1;
@@ -3013,6 +3020,9 @@ export function installExtras(ctx) {
     GX.trick = null; // v229
     GX.land = 0;
     GX.pitch = 0;
+    GX.jroll = 0;
+    GX.jland = 0;
+    GX.boost = 0;
     GX.yaw = WR(self.camYaw + Math.PI);
     RF.roof = null;
     self.target = null;
@@ -3134,7 +3144,10 @@ export function installExtras(ctx) {
       GX.air = !0;
       GX.vy = 3.5;
       GX.roof = null;
-      dust(self.x, me.y, self.z, 0.6);
+      dust(self.x, me.y, self.z, 1.1);
+      GX.boost = 0.6; // v229: kalkış patlaması (alev büyür, hafif sarsıntı)
+      SHK = Math.max(SHK, 0.18);
+      thud(0.25);
     }
     let thr = 0;
     if (GX.air) {
@@ -3155,6 +3168,8 @@ export function installExtras(ctx) {
       GX.fuel = Math.min(1, GX.fuel + dt / 6);
       GX.empty = !1;
     }
+    GX.boost = Math.max(0, (GX.boost || 0) - dt);
+    if (GX.boost > 0) thr = Math.max(thr, 1 + GX.boost);
     GX.thr += (thr - GX.thr) * Math.min(1, dt * 10);
     // yatay hareket + çarpışma
     const nx = self.x + GX.vx * dt,
@@ -3185,6 +3200,7 @@ export function installExtras(ctx) {
       }
       if (ny <= F.f && GX.vy <= 0) {
         const hard = GX.vy < -14;
+        GX.jland = Math.min(1, -GX.vy / 10); // v229: iniş yaylanması
         me.y = F.f;
         GX.air = !1;
         GX.roof = F.roof;
@@ -3222,6 +3238,11 @@ export function installExtras(ctx) {
     const sp = Math.hypot(GX.vx, GX.vz);
     const fsp = GX.vx * Math.sin(GX.yaw) + GX.vz * Math.cos(GX.yaw); // ileri hız (geri giderken arkaya eğilir)
     GX.lean += ((GX.air ? CL(fsp / 12, -0.5, 1) * 0.45 : 0) - GX.lean) * Math.min(1, dt * 5);
+    // v229 — UÇUŞ HİSSİ: dönüşte yana yatma, hızlıyken süpermen duruşu, yere yaklaşınca dizler hazırlanır
+    GX.jroll = (GX.jroll || 0) + ((GX.air ? -turn * (0.18 + CL(sp / 12, 0, 1) * 0.3) : 0) - (GX.jroll || 0)) * Math.min(1, dt * 4);
+    GX.jfsp = fsp;
+    GX.jh = GX.air ? me.y - F.f : 0;
+    GX.jland = Math.max(0, (GX.jland || 0) - dt * 3);
     if (GX.air && GX.thr > 0.6 && Math.random() < dt * 14) smoke(self.x - Math.sin(GX.yaw) * 0.3, me.y + 0.5, self.z - Math.cos(GX.yaw) * 0.3, `#8a8580`);
     me.x = self.x;
     me.z = self.z;
@@ -3336,18 +3357,34 @@ export function installExtras(ctx) {
     const r = M3.root;
     r.rotation.order = `YXZ`;
     if (GX.kind === `jet`) {
-      r.rotation.set(GX.lean, GX.yaw, 0);
+      r.rotation.set(GX.lean, GX.yaw, GX.jroll || 0);
+      const land = GX.jland || 0;
       if (GX.air) {
+        // v229: hız (0–1), süpermen (hızlı ileri), yükseliş, iniş hazırlığı (yere yakın ve iniyor)
+        const fw = CL((GX.jfsp || 0) / 12, 0, 1),
+          sup = CL(((GX.jfsp || 0) - 8) / 4, 0, 1),
+          climb = CL(GX.vy / 8, 0, 1),
+          brace = GX.vy < -1 && (GX.jh || 99) < 3 ? CL(1 - (GX.jh || 0) / 3, 0, 1) : 0;
+        r.position.y += Math.sin(t * 2.3) * 0.05 * (1 - fw); // havada asılı kalırken hafif salınım
         M3.legs.forEach((l, i) => {
-          l.hip.rotation.x = 0.12 + Math.sin(t * 2.2 + i * 1.7) * 0.08;
-          l.knee.rotation.x = 0.3 + Math.sin(t * 2.2 + i) * 0.06;
-          l.hip.rotation.z = 0;
+          const sw = Math.sin(t * 2.2 + i * 1.7) * (0.08 + fw * 0.05);
+          l.hip.rotation.x = 0.12 + sw + fw * 0.35 - brace * 0.55 - climb * 0.08;
+          l.knee.rotation.x = 0.3 + fw * 0.25 + brace * 0.75 + Math.sin(t * 2.2 + i) * 0.06;
+          l.hip.rotation.z = (i ? 1 : -1) * (0.04 + brace * 0.08);
         });
-        M3.arms.forEach((a) => {
-          a.sh.rotation.z = a.sx * 0.38;
-          a.sh.rotation.x = -0.15;
-          a.el.rotation.x = -0.25;
+        M3.arms.forEach((a, i) => {
+          // süpermen: bir kol ileri-yukarı, diğeri geriye; değilse kollar açık denge
+          const lead = i === 0;
+          a.sh.rotation.z = a.sx * (0.38 + climb * 0.25 + brace * 0.3) * (1 - sup * (lead ? 0.9 : 0.4));
+          a.sh.rotation.x = -0.15 - (lead ? sup * 2.6 : -sup * 0.5) - fw * 0.2;
+          a.el.rotation.x = -0.25 * (1 - sup * (lead ? 0.9 : 0)) + Math.sin(t * 3 + i) * 0.04;
         });
+      } else if (land > 0) {
+        M3.legs.forEach((l) => {
+          l.hip.rotation.x = -land * 0.6;
+          l.knee.rotation.x = land * 1.1;
+        });
+        r.position.y -= land * 0.22;
       }
     } else {
       // v229: gövde kaykayla birlikte burun açısına + rüzgâra yatar, zıplama dönüşünde döner

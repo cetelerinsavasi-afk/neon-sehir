@@ -304,8 +304,10 @@ export function buildInsaat(e, t) {
   for (let t of [-3, -1.5, 2.8])
     for (let n of [-1, 1]) e.cyl(0.5, 0.5, 0.35, J(`#16171a`, 0.8), C + n * 1.15, 0.64, w + t, 12, { cast: !1 }).rotation.z = RP / 2;
   e.solid(C, w, 1.3, 4.2);
-  let E = p - 4,
-    D = f - 4;
+  // v229: iş makinesi "NEON TOWER" tabelasının (ve iskelenin) önünden alındı — kolu tabelaya giriyordu.
+  // Tuğla paletleri ile konteynerlerin arasındaki boş alanda, kolu çitin içinde kalacak şekilde
+  let E = p + 28,
+    D = f - 7;
   (e.box(2.6, 0.8, 4, J(`#2a2d33`, 0.7), E, i, D),
     e.box(2.4, 1.6, 2.6, s, E, 0.9400000000000001, D - 0.2),
     e.box(1.2, 1.3, 1.2, J(`#9fc7d9`, 0.1, 0.4), E - 0.5, 2.54, D + 0.4));
