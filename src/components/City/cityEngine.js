@@ -1259,6 +1259,14 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     k.zones.forEach((z, i) => {
       const p = z.o.getWorldPosition(tv);
       const zz = { ...z, o: undefined, id: `${k.group.name}_${i}_${Math.round(p.x)}_${Math.round(p.z)}`, x: p.x, z: p.z, out: yawOf(k.group.matrixWorld) };
+      // v229: koltuğa bağlı bölge (stüdyo / atölye istasyonu) — koltuğun yeri kitin yerelinden dünyaya
+      if (z.chairLocal) {
+        k.group.updateWorldMatrix(true, false);
+        const c = k.group.localToWorld(new V(z.chairLocal.x, 0, z.chairLocal.z));
+        zz.chairPos = { x: c.x, z: c.z, r: z.chairLocal.r || 0.7 };
+        zz.seatOnly = true;
+        delete zz.chairLocal;
+      }
       zones.push(zz);
       if (z.kind === 'door') doorZone = zz;
     });
@@ -1337,7 +1345,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       const p = fromRoom(v, n.x, n.z);
       const route = Array.isArray(n.route) ? n.route.map(([rx, rz]) => fromRoom(v, rx, rz)) : null; // v196 bot garson
       const yaw = route ? null : venueNpcYaw(v, n); // v221: mekân NPC'si tezgâhına / içeriye dönük
-      venueNpcDefs.push({ id: n.id, off: Boolean(n.off), ...(n.stand ? { stand: true } : {}), ...(n.sit ? { sit: n.sit } : {}), ...(n.chair ? { chair: true } : {}), ...(yaw != null ? { yaw } : {}), name: n.name, av: n.av, x: p.x, z: p.z, y: 0.16 + (v.y0 || 0), lines: n.lines || [], left: Boolean(n.left), venue: v, route, quiet: Boolean(gk && STATION_GAME_KEYS.includes(gk)) });
+      venueNpcDefs.push({ id: n.id, off: Boolean(n.off), ...(n.stand ? { stand: true } : {}), ...(n.sit ? { sit: n.sit } : {}), ...(n.chair ? { chair: true } : {}), ...(yaw != null ? { yaw } : {}), name: n.name, av: n.av, x: p.x, z: p.z, y: 0.16 + (v.y0 || 0) + (Number(n.y) || 0), lines: n.lines || [], left: Boolean(n.left), venue: v, route, quiet: Boolean(gk && STATION_GAME_KEYS.includes(gk)) });
     });
     // istasyonlar: oyunun mekânlarında (camii, banka, karakol) oyunun panelleri; markette alışveriş + ATM
     const stations = gk && STATION_GAME_KEYS.includes(gk) ? GAME_VENUES[gk]?.stations || {} : v.type === 'benzinlik' ? NEW_VENUES.market.stations : v.type === 'netkafe' ? NEW_VENUES.netkafe.stations : v.type === 'spor' ? gymStations(v) : CITY_MENU_KEY[v.type] ? menuStations(v) : {}; // v196: internet kafe — bilgisayar / konsol / yayın seti · v198: spor aletleri
@@ -5241,6 +5249,143 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     const w = extras ? extras.w(x, z, me.y) : null; // v219: yürünebilir bölgeler (2. kat, sahne, çatı)
     return w != null ? w : !blockedAt(x, z) && !hitsParked(x, z) && !W.railWalkBlocked(x, z, PLAYER_R, me.y, false, walkHint);
   };
+  // v229 — GÖRÜNEN YÜZEY YOKLAMASI: (x, z)'de yukarıdan aşağı ışın → en üstteki görünen yüzey (y) | null.
+  // Çatıların gerçek yüzeyi (eskiden birleştirilmiş geometri yüzünden kutu üstü + 0,5 tahmin ediliyordu → belediyede
+  // avatar / helikopter batıyordu) ve boyu bilinmeyen engellerin (durak, inşaat, park etmiş araba, korkuluk…) üstü.
+  // Sadece gerektiğinde (çatıda / uçarken) ve önbellekli çağrılır; aday parçalar ilk kullanımda 8 m'lik ızgaraya dizilir
+  // (açılışa yük yok). Avatar, araç, gökyüzü, görünmez engel kutusu, kapı boşluğu sayılmaz.
+  // Yöntem: 32 m'lik bölge başına 0,5 m'lik YÜKSEKLİK HARİTASI — bölgeye giren parçaların üçgenleri bir kez taranır
+  // (ilk yoklamada, ~bir ışın atışı kadar iş), sonra her yoklama O(1). En çok 48 bölge bellekte (≈0,8 MB).
+  let probeIdx = null;
+  const IDENT = new THREE.Matrix4();
+  const PR = 32; // bölge (m)
+  const PC = 0.5; // hücre (m)
+  const PN = PR / PC;
+  const probeGrids = new Map();
+  const probeBox = new THREE.Box3();
+  function buildProbeIdx() {
+    probeIdx = new Map();
+    const roots = [...city.kits.filter((k) => !k.__cut).map((k) => k.group), scene.getObjectByName('merged'), W.mergedOuter, ...W.venues.map((v) => v.root), ...(W.rs?.kits || []).map((k) => k.group), ...(W.town?.kits || []).map((k) => k.group)].filter(Boolean);
+    const seen = new Set();
+    roots.forEach((r) => r.traverse((o) => {
+      if (!o.isMesh || seen.has(o) || o.isInstancedMesh || o.isSkinnedMesh) return;
+      seen.add(o);
+      const ud = o.userData || {};
+      if (ud.blocker || ud.pickOnly || ud.doorVoid || ud.avatar3d || ud.noProbe) return;
+      const m = o.material;
+      if (!m || (!Array.isArray(m) && (m.visible === false || (m.transparent && m.opacity < 0.2)))) return;
+      const g = o.geometry;
+      if (!g?.attributes?.position) return;
+      try {
+        o.updateWorldMatrix(true, false);
+        if (!g.boundingBox) g.computeBoundingBox();
+        probeBox.copy(g.boundingBox).applyMatrix4(o.matrixWorld);
+      } catch {
+        return;
+      }
+      if (probeBox.isEmpty() || probeBox.max.y - probeBox.min.y > 400) return; // arazi / gök
+      const c0 = Math.floor(probeBox.min.x / PR);
+      const c1 = Math.floor(probeBox.max.x / PR);
+      const r0 = Math.floor(probeBox.min.z / PR);
+      const r1 = Math.floor(probeBox.max.z / PR);
+      if ((c1 - c0 + 1) * (r1 - r0 + 1) > 9) return; // çok geniş tek parça (arazi, deniz)
+      for (let a = c0; a <= c1; a++)
+        for (let b = r0; b <= r1; b++) {
+          const k = `${a},${b}`;
+          let l = probeIdx.get(k);
+          if (!l) probeIdx.set(k, (l = []));
+          l.push(o);
+        }
+    }));
+  }
+  const pv = [new V(), new V(), new V()];
+  function buildProbeGrid(a, b) {
+    const H = new Float32Array(PN * PN).fill(-1e9);
+    const x0 = a * PR;
+    const z0 = b * PR;
+    const l = probeIdx.get(`${a},${b}`) || [];
+    const put = (i, j, y) => {
+      if (i < 0 || j < 0 || i >= PN || j >= PN) return;
+      const k = j * PN + i;
+      if (y > H[k]) H[k] = y;
+    };
+    for (const o of l) {
+      // LOD gizlemesi (uzakta high grubu kapalı) yüzeyi değiştirmez → görünürlüğe bakılmaz
+      const g = o.geometry;
+      const pos = g?.attributes?.position;
+      if (!pos || !pos.count) continue;
+      const idx = g.index;
+      const n = idx ? idx.count : pos.count;
+      const mw = o.matrixWorld;
+      const ident = mw.equals(IDENT);
+      for (let t = 0; t + 2 < n; t += 3) {
+        for (let q = 0; q < 3; q++) {
+          const vi = idx ? idx.getX(t + q) : t + q;
+          pv[q].fromBufferAttribute(pos, vi);
+          if (!ident) pv[q].applyMatrix4(mw);
+        }
+        const [A, B, C] = pv;
+        const minx = Math.min(A.x, B.x, C.x);
+        const maxx = Math.max(A.x, B.x, C.x);
+        const minz = Math.min(A.z, B.z, C.z);
+        const maxz = Math.max(A.z, B.z, C.z);
+        if (maxx < x0 || minx > x0 + PR || maxz < z0 || minz > z0 + PR) continue;
+        const i0 = Math.floor((minx - x0) / PC);
+        const i1 = Math.floor((maxx - x0) / PC);
+        const j0 = Math.floor((minz - z0) / PC);
+        const j1 = Math.floor((maxz - z0) / PC);
+        const area = (B.x - A.x) * (C.z - A.z) - (C.x - A.x) * (B.z - A.z);
+        if (Math.abs(area) < 1e-4 || (i1 - i0 + 1) * (j1 - j0 + 1) <= 1) {
+          // dik yüz (duvar) ya da çok küçük üçgen: kapladığı hücrelere en üst noktası
+          const ym = Math.max(A.y, B.y, C.y);
+          if ((i1 - i0 + 1) * (j1 - j0 + 1) > 400) continue;
+          for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) put(i, j, ym);
+          continue;
+        }
+        if ((i1 - i0 + 1) * (j1 - j0 + 1) > 20000) continue;
+        // yatay / eğik yüz: hücre merkezi üçgenin içindeyse düzlemdeki yükseklik
+        for (let i = Math.max(0, i0); i <= Math.min(PN - 1, i1); i++) {
+          const px = x0 + (i + 0.5) * PC;
+          for (let j = Math.max(0, j0); j <= Math.min(PN - 1, j1); j++) {
+            const pz = z0 + (j + 0.5) * PC;
+            const w1 = ((B.x - px) * (C.z - pz) - (C.x - px) * (B.z - pz)) / area;
+            const w2 = ((C.x - px) * (A.z - pz) - (A.x - px) * (C.z - pz)) / area;
+            const w3 = 1 - w1 - w2;
+            if (w1 < -0.02 || w2 < -0.02 || w3 < -0.02) continue;
+            put(i, j, A.y * w1 + B.y * w2 + C.y * w3);
+          }
+        }
+      }
+    }
+    if (probeGrids.size >= 48) probeGrids.delete(probeGrids.keys().next().value);
+    probeGrids.set(`${a},${b}`, H);
+    return H;
+  }
+  // bölgenin yükseklik haritası hazır mı (hazırsa yoklama O(1) — kare bütçesi gerekmez)
+  function surfReady(x, z) {
+    return Boolean(probeIdx) && probeGrids.has(`${Math.floor(x / PR)},${Math.floor(z / PR)}`);
+  }
+  // (x, z)'de [yTo, yFrom] aralığındaki en üst görünen yüzey | null (yok ya da hücrenin en üstü yFrom'un üstünde)
+  // undefined: bölgenin haritası henüz yok ve şu an kurulmadı (telefonda takılmasın diye en çok ~8 kurulum / sn)
+  let probeBuildAt = -1e9;
+  function surfProbe(x, z, yFrom, yTo, raw = false, force = false) {
+    const a = Math.floor(x / PR);
+    const b = Math.floor(z / PR);
+    let H = probeIdx ? probeGrids.get(`${a},${b}`) : null;
+    if (!H) {
+      const t = performance.now();
+      if (!force && t - probeBuildAt < 120) return undefined;
+      probeBuildAt = t;
+      if (!probeIdx) buildProbeIdx();
+      H = buildProbeGrid(a, b);
+    }
+    const i = Math.floor((x - a * PR) / PC);
+    const j = Math.floor((z - b * PR) / PC);
+    const y = H[j * PN + i];
+    if (!(y > yTo)) return null;
+    if (y > yFrom) return raw ? y : null; // raw: kule / anten hücresi → duvar sayılsın diye gerçek tepe
+    return y;
+  }
   // v228 — (x, z)'deki engelin üst yüksekliği (m). 0: engel yok · Infinity: boyu bilinmeyen (duvar, bina, sınır).
   // Uçan kaykay / jetpack alçak engellerin üstünden geçsin diye (yürüyüşte kullanılmaz).
   const hCell = (x, z) => {
@@ -5496,6 +5641,13 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     let f0 = null;
     // v221: kalkılan yer kapalı bir cep olmasın (masa + dolap + duvar arası: avatar sıkışıyordu) —
     // 0,5 m adımla çevresine yayılınca en az ~6 m² boş alan olmalı
+    // v229: kalkılan yer gerçekten yürünebilir olsun — 2. kat / sahne / çatı bölgelerinde bölgenin kuralı, park etmiş
+    // araç da engel (eskiden sadece zemin ızgarasına bakılıyordu → üst katta / aracın içinde kalkıp takılıyordu)
+    const okAt = (x, z, rr) => {
+      const w = extras ? extras.w(x, z, me.y) : null;
+      if (w != null) return w && [[rr, 0], [-rr, 0], [0, rr], [0, -rr]].every(([a, b]) => extras.w(x + a, z + b, me.y) !== false);
+      return !blockedAt(x, z, rr) && !hitsParked(x, z);
+    };
     const roomy = (x0, z0) => {
       const seen = new Set();
       const q = [[0, 0]];
@@ -5508,7 +5660,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
           const k = `${a + da},${b + db}`;
           if (seen.has(k) || Math.abs(a + da) > 8 || Math.abs(b + db) > 8) continue;
           seen.add(k);
-          if (!blockedAt(x0 + (a + da) * 0.5, z0 + (b + db) * 0.5, PLAYER_R)) q.push([a + da, b + db]);
+          if (okAt(x0 + (a + da) * 0.5, z0 + (b + db) * 0.5, PLAYER_R)) q.push([a + da, b + db]);
         }
       }
       return n >= 26;
@@ -5517,7 +5669,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     for (const [fw, sd] of offs) {
       const x = st.x + sy * fw + cy * sd;
       const z = st.z + cy * fw - sy * sd;
-      if (!blockedAt(x, z, PLAYER_R * 1.6)) {
+      if (okAt(x, z, PLAYER_R * 1.6)) {
         f0 ||= { x, z };
         if (roomy(x, z)) {
           f = { x, z };
@@ -5532,7 +5684,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
           const a = st.yaw + (k / 12) * Math.PI * 2;
           const x = st.x + Math.sin(a) * rr;
           const z = st.z + Math.cos(a) * rr;
-          if (!blockedAt(x, z, PLAYER_R * 1.3) && roomy(x, z)) {
+          if (okAt(x, z, PLAYER_R * 1.3) && roomy(x, z)) {
             f = { x, z };
             break;
           }
@@ -7467,6 +7619,8 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         canStand,
         freeNear,
         obstTop, // v228
+        surfReady, // v229
+        surfProbe, // v229
         driving: () => Boolean(driving),
         venue: () => curVenue,
         walkHint: () => walkHint,
@@ -8237,6 +8391,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     exitCar,
     sit: (st) => sitAt(st && st !== 'near' ? st : nearestSeat()),
     stand: () => standUp(),
+    inAir: () => Boolean(extras?.heliBusy?.()), // v229: helikopterdeyim (pilot / yolcu) → yol tarifi dümdüz
     // v202: koltuk kilidi (anahtar başına; hepsi kalkınca kilit açılır)
     seatHold(key, on) {
       if (on) seatHolds.add(String(key));
@@ -8544,7 +8699,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     dbgFreeCam: (...a) => {
       if (import.meta.env?.DEV) dbgFC = a.length ? a : null;
     },
-    dbgSelf: () => (import.meta.env?.DEV ? { self, me, extras, obstTop } : null),
+    dbgSelf: () => (import.meta.env?.DEV ? { self, me, extras, obstTop, surfProbe, groundY } : null),
     dbgCam(yaw) {
       if (import.meta.env?.DEV) self.camYaw = yaw;
     },

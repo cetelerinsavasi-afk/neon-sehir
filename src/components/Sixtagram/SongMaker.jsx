@@ -138,7 +138,7 @@ export default function SongMaker({ initial, onCancel, onDone, onChange, toolbar
   }, [song]);
   const [curTrackRaw, setCurTrack] = useState(0);
   const curTrack = Math.min(curTrackRaw, song.tr.length - 1);
-  const [page, setPage] = useState(0); // 0: 1–8 · 1: 9–16 · 2: hepsi (16)
+  const page = 2; // v229: her zaman 16 adımın hepsi (1–8 / 9–16 düğmeleri kaldırıldı)
   const [noteMode, setNoteMode] = useState(() => (SONG_INSTS[song.tr[0]?.i]?.hold ? 'long' : 'short'));
   const [octView, setOctView] = useState('mid');
   const [instCat, setInstCat] = useState(() => SONG_INSTS[song.tr[0]?.i]?.cat || 'temel');
@@ -241,15 +241,6 @@ export default function SongMaker({ initial, onCancel, onDone, onChange, toolbar
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [stop]);
-  // çalarken sayfa takip
-  useEffect(() => {
-    if (cur.s < 0) return;
-    if (page !== 2 && (song.mode === 'pattern' || cur.pi === curPat)) {
-      const p = Math.floor(cur.s / PER_PAGE);
-      if (p !== page) setPage(p);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cur]);
   const showHead = cur.s >= 0 && (song.mode === 'pattern' || cur.pi === curPat);
   const shareInfo = useMemo(() => songShareInfo(song), [song]);
 
@@ -473,7 +464,7 @@ export default function SongMaker({ initial, onCancel, onDone, onChange, toolbar
       n.pats[curPat].t[curTrack] = emptyRows();
       n.pats[curPat].l[curTrack] = emptyRows();
     });
-    setHint(did ? `Bölüm ${LETTERS[curPat]}'de Kanal ${curTrack + 1} silindi.` : `Bölüm ${LETTERS[curPat]}'de Kanal ${curTrack + 1} zaten boş.`, false, did);
+    setHint(did ? `Bölüm ${LETTERS[curPat]}'de Enstrüman ${curTrack + 1} silindi.` : `Bölüm ${LETTERS[curPat]}'de Enstrüman ${curTrack + 1} zaten boş.`, false, did);
   };
   const clearSong = () => {
     const did = change((n) => (n.song = n.song.map(() => -1)));
@@ -506,7 +497,7 @@ export default function SongMaker({ initial, onCancel, onDone, onChange, toolbar
     setCurTrack(k);
     setNoteMode(SONG_INSTS[inst].hold ? 'long' : 'short');
     setInstCat(SONG_INSTS[inst].cat);
-    setHint(`Kanal ${k + 1} eklendi (${SONG_INSTS[inst].name}).`);
+    setHint(`Enstrüman ${k + 1} eklendi (${SONG_INSTS[inst].name}).`);
   };
   const removeTrack = () => {
     if (song.tr.length <= SONG_TRACKS_MIN || curTrack < SONG_TRACKS_MIN) return;
@@ -519,7 +510,7 @@ export default function SongMaker({ initial, onCancel, onDone, onChange, toolbar
       });
     });
     selectTrack(k - 1);
-    setHint(`Kanal ${k + 1} kaldırıldı.`, false, did);
+    setHint(`Enstrüman ${k + 1} kaldırıldı.`, false, did);
   };
   const pickInst = (k) => {
     change((n) => (n.tr[curTrack].i = k));
@@ -712,17 +703,6 @@ export default function SongMaker({ initial, onCancel, onDone, onChange, toolbar
             <i key={i} className={showHead && i === cur.s ? 'on' : ''} />
           ))}
         </div>
-        <div className="bm-tabs" role="tablist" aria-label="Adımlar">
-          <button className="bm-tab" role="tab" aria-selected={page === 0} onClick={() => setPage(0)}>
-            Adım 1–8
-          </button>
-          <button className="bm-tab" role="tab" aria-selected={page === 1} onClick={() => setPage(1)}>
-            Adım 9–16
-          </button>
-          <button className="bm-tab" role="tab" aria-selected={page === 2} onClick={() => setPage(2)} title="16 adımın hepsi bir arada (uzun notalar için rahat)">
-            Hepsi
-          </button>
-        </div>
 
         <div className={page === 2 ? 'bm-wide' : undefined}>
           <section className={`bm-sec${song.dm ? ' muted' : ''}`}>
@@ -777,7 +757,7 @@ export default function SongMaker({ initial, onCancel, onDone, onChange, toolbar
                 Enstrüman <small className="bm-sub">Bölüm {LETTERS[curPat]}</small>
               </h2>
               <span className="bm-head-btns">
-                <button className="bm-mute" onClick={resetTrack} title={`Bölüm ${LETTERS[curPat]}'de Kanal ${curTrack + 1}'in notalarını sil`}>
+                <button className="bm-mute" onClick={resetTrack} title={`Bölüm ${LETTERS[curPat]}'de Enstrüman ${curTrack + 1}'in notalarını sil`}>
                   Sıfırla
                 </button>
                 <button className="bm-mute" aria-pressed={trk.m} onClick={() => tweak((n) => (n.tr[curTrack].m = !n.tr[curTrack].m))}>
@@ -785,21 +765,21 @@ export default function SongMaker({ initial, onCancel, onDone, onChange, toolbar
                 </button>
               </span>
             </div>
-            <div className="bm-ttabs" role="tablist" aria-label="Kanal">
+            <div className="bm-ttabs" role="tablist" aria-label="Enstrüman">
               {song.tr.map((t, k) => (
                 <button key={k} className={`bm-ttab${t.m ? ' off' : ''}`} role="tab" aria-selected={k === curTrack} style={{ '--tc': trackColor(k, 11) }} onClick={() => selectTrack(k)}>
-                  Kanal {k + 1}
+                  Enstrüman {k + 1}
                   <small>{SONG_INSTS[t.i].name}</small>
                 </button>
               ))}
               {song.tr.length < SONG_TRACKS && (
-                <button className="bm-ttab add" aria-label="Kanal ekle" title="Kanal ekle" onClick={addTrack}>
-                  +<small>Kanal</small>
+                <button className="bm-ttab add" aria-label="Enstrüman ekle" title="Enstrüman ekle" onClick={addTrack}>
+                  +<small>Enstrüman</small>
                 </button>
               )}
             </div>
             <div className="bm-vol">
-              <label htmlFor="bmVolMel">Kanal sesi</label>
+              <label htmlFor="bmVolMel">Enstrüman sesi</label>
               <input id="bmVolMel" type="range" min="0" max="100" value={trk.v} onChange={(e) => tweak((n) => (n.tr[curTrack].v = Number(e.target.value)))} />
               <output>{trk.v}</output>
             </div>
@@ -820,7 +800,7 @@ export default function SongMaker({ initial, onCancel, onDone, onChange, toolbar
                   </button>
                 ))}
             </div>
-            <div className="bm-glabel">Ölçek (tüm kanallar için)</div>
+            <div className="bm-glabel">Ölçek (tüm enstrümanlar için)</div>
             <div className="bm-chips" role="radiogroup" aria-label="Ölçek">
               {Object.entries(SONG_SCALES).map(([k, v]) => (
                 <button
@@ -863,7 +843,7 @@ export default function SongMaker({ initial, onCancel, onDone, onChange, toolbar
               <span className="bm-grow" />
               {song.tr.length > SONG_TRACKS_MIN && curTrack >= SONG_TRACKS_MIN && (
                 <button className="bm-mini" onClick={removeTrack}>
-                  Kanalı kaldır
+                  Enstrümanı kaldır
                 </button>
               )}
             </div>

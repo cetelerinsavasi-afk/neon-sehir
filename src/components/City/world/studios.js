@@ -73,7 +73,7 @@ export function studioFront(e, c) {
     // iki tuval (yan yana, kapıya dönük) + ressam tabureleri; arkada boya masası, yanlarda raflar, duvarlarda tablolar
     [-SP, SP].forEach((px, n) => {
       it('easel', px, z0 + 3.4, 0, n);
-      it('artstool', px, z0 + 4.5, 0, 0);
+      it('artstool', px, z0 + 4.5, 4, 0); // v229: tuvale dönük (eskiden ters)
       it('dropcloth', px, z0 + 3.6, 0, n, { solid: false });
     });
     it('painttable', 0, z0 + 0.9, 0, 0);
@@ -101,6 +101,7 @@ export function studioFront(e, c) {
     // iki mikser masası (arka duvara yakın; oyuncu önünde durur) + hoparlörler
     [-SP, SP].forEach((px) => {
       it('mixer', px, z0 + 1.6, 0, 0);
+      it('gamer', px, z0 + 2.55, 4, 0); // v229: miksere dönük oyuncu koltuğu (oturunca "Müzik yap")
       it('studiospk', px - 1.05, z0 + 0.75, 0, 0);
       it('studiospk', px + 1.05, z0 + 0.75, 0, 0);
     });
@@ -113,16 +114,13 @@ export function studioFront(e, c) {
     e.light(x, H - 0.6, cz, '#c9a2ff', 5, 9);
     e.light(x, 1.4, z0 + 1.5, '#ff4ad1', 2.5, 5);
   }
-  // görevli (ayakta)
-  const npc = {
-    resim: { name: 'Ressam Melis', av: { gender: 'kadin', build: 'zayif', clothing: 'hoodie', clothColor: '#ff7a3d', hairStyle: 'bun', hairColor: '#5c3a21', pantsColor: '#2b3550' }, x: hw - 1.0, z: z0 + 1.6, lines: ['Fırçalar hazır, tuval boş!', 'Işık tam tuvalin üstünde.', 'Bitince Sixtagram\'da paylaş.'] },
-    muzik: { name: 'Ses Teknisyeni Arda', av: { gender: 'erkek', build: 'standart', clothing: 'hoodie', clothColor: '#2a1a3e', hairStyle: 'short', hairColor: '#171310', faceAcc: 'glasses', pantsColor: '#1f2430' }, x: 0, z: zf - 1.4, lines: ['Kulaklıklar masada.', 'Bir beat yap, ben dinlerim.', 'Mikser senin, sahne senin!'] },
-  }[K];
-  e.npcs.push({ id: `npc_studio_${K}`, x: x + npc.x, z: npc.z, name: npc.name, av: npc.av, lines: npc.lines, stand: true });
+  // v229: görevli botlar kaldırıldı
   // bölgeler
   {
     const ids = K === 'resim' ? ['rs_e1', 'rs_e2'] : ['mz_m1', 'mz_m2'];
     const zz = K === 'resim' ? z0 + 3.9 : z0 + 2.3;
-    [-1, 1].forEach((s, n) => e.zone({ x: x + s * SP, z: zz, r: 1.6, kind: 'studio', studio: K, itemId: ids[n], title: `${D.ic} ${K === 'resim' ? 'Neon Resim Atölyesi' : 'Neon Müzik Stüdyosu'}`, y: FY }));
+    const cz2 = K === 'resim' ? z0 + 4.5 : z0 + 2.55; // koltuk (tabure / oyuncu koltuğu)
+    // v229: düğme sadece koltuğa OTURUNCA (koltukta aynı anda tek kişi)
+    [-1, 1].forEach((s, n) => e.zone({ x: x + s * SP, z: zz, r: 1.6, kind: 'studio', studio: K, itemId: ids[n], title: `${D.ic} ${K === 'resim' ? 'Neon Resim Atölyesi' : 'Neon Müzik Stüdyosu'}`, y: FY, chairLocal: { x: x + s * SP, z: cz2, r: 0.7 } }));
   }
 }

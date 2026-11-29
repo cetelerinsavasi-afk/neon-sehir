@@ -603,8 +603,7 @@ export const NEW_VENUES = {
       it('hb_od3', 'officedesk', -7.0, 4.9),
       it('hb_od4', 'officedesk', -4.4, 4.9),
       it('hb_fc', 'filecab', -8.6, 6.3, 2),
-      // danışma (sağ ön) + bekleme
-      it('hb_dn', 'glasscounter', 5.6, 3.0),
+      // bekleme (sağ ön) — v229: cam danışma bankosu kaldırıldı
       it('hb_sf', 'sofa3', 7.9, 5.4, 6),
       it('hb_tc', 'tcoffee', 6.4, 5.4, 6),
       it('hb_wc', 'watercooler', 8.5, 1.6, 6),
@@ -616,10 +615,7 @@ export const NEW_VENUES = {
       it('hb_rug', 'rugplainl', 0, 3.2),
     ],
     stations: {},
-    npcs: [
-      { id: 'npc_hb_dn', name: 'Danışma · Spiker Selin', x: 5.6, z: 2.2, yaw: Math.PI, av: { gender: 'kadin', build: 'zayif', skin: '#e0ac69', hairStyle: 'ponytail', hairColor: '#2b1a10', clothing: 'suit', clothColor: '#1d2a4a', neckAcc: 'none', pantsColor: '#1d2a4a' }, lines: ['Neon Haber Ajansı\'na hoş geldin!', 'Stüdyolar arkada, mikrofon hazır.', 'Röportajın Sixtagram\'da yayınlanır.', 'Kameraya gülümse!'] },
-      { id: 'npc_hb_muh', name: 'Muhabir Kaan', x: -5.7, z: 3.6, av: { gender: 'erkek', build: 'standart', skin: '#d9a066', hairStyle: 'short', hairColor: '#171310', faceAcc: 'glasses', clothing: 'jacket', clothColor: '#3a4a5e', neckAcc: 'tie', pantsColor: '#22262f' }, lines: ['Son dakika! Şehirde yine bir şeyler oluyor.', 'Kaynağım sağlam, merak etme.', 'Manşet hazır!'] },
-    ],
+    npcs: [], // v229: botlar kaldırıldı
   },
   // v228 — TEKNOLOJİ ÜSSÜ salonu (kulenin dibi): sergi kaideleri ve dolaplar world/venues.js'te çizilir
   tekno: {
@@ -645,14 +641,17 @@ export const NEW_VENUES = {
     icon: '🏥',
     wall: 'boya_beyaz',
     floor: 'zemin_beyaz',
+    // v229: zemin kat = ACİL + KAYIT (hemşire bankosu girişte, acil yatakları arkada) · 2. kat = servis + doktor
     items: [
-      ...[-7.0, -3.9, 2.6, 5.7].map((x, n) => it(`hs_b${n}`, 'hastaneyatak', x, -5.3)),
-      ...[-5.45, -2.35, 1.05, 4.15, 7.25].map((x, n) => it(`hs_p${n}`, 'perdebolme', x, -5.2, 2)),
-      ...[-6.0, -2.9, 3.6, 6.7].map((x, n) => it(`hs_s${n}`, 'serum', x, -6.3)),
-      it('hs_ilac', 'ilacdolabi', -0.6, -6.7),
-      it('hs_res', 'glasscounter', -5.4, 4.2),
-      it('hs_w1', 'waitseats', 5.0, 5.0, 4),
-      it('hs_w2', 'waitseats', 5.0, 2.8, 4),
+      ...[-7.0, -3.9, -0.8].map((x, n) => it(`hs_b${n}`, 'hastaneyatak', x, -5.3)),
+      ...[-5.45, -2.35].map((x, n) => it(`hs_p${n}`, 'perdebolme', x, -5.2, 2)),
+      ...[-6.0, -2.9, 0.2].map((x, n) => it(`hs_s${n}`, 'serum', x, -6.3)),
+      it('hs_ilac', 'ilacdolabi', 3.0, -6.7),
+      it('hs_dol', 'drinkfridge', 5.2, -6.6),
+      it('hs_res', 'officedesk', -5.4, 3.6, 4), // hemşire bankosu (kayıt) — koltuk duvar tarafında
+      it('hs_res2', 'officedesk', -3.0, 3.6, 4),
+      it('hs_w1', 'waitseats', 4.4, 5.0, 4),
+      it('hs_w2', 'waitseats', 4.4, 2.8, 4),
       it('hs_wc', 'watercooler', -8.3, -0.8, 2), // v228: sağ duvarda merdiven var
       it('hs_ex', 'extinguisher', -9, 1.2, 2),
       it('hs_clk', 'clock', 9, 5.4, 6),
@@ -662,8 +661,9 @@ export const NEW_VENUES = {
     ],
     stations: { hs_b0: [{ act: 'heal', label: '🏥 Tedavi ol' }], hs_res: [{ act: 'kayit', label: '📋 Hasta kaydı' }] },
     npcs: [
-      { id: 'npc_hemsire', name: 'Hemşire Zeynep', x: -5.4, z: 3.45, av: P.hemsire, station: 'hs_res', lines: ['Geçmiş olsun.', 'Sıra numaranızı alın.', 'Doktor birazdan bakacak.'] },
-      { id: 'npc_doktor', name: 'Dr. Levent', x: -0.6, z: -3.0, av: P.doktor, station: 'hs_b0', lines: ['Nerende ağrı var?', 'Serum takalım.', 'Bol su için, dinlenin.'] },
+      { id: 'npc_hemsire', name: 'Hemşire Zeynep', x: -5.4, z: 2.75, yaw: 0, av: P.hemsire, station: 'hs_res', lines: ['Geçmiş olsun.', 'Sıra numaranızı alın.', 'Doktor yukarıda, 2. katta.'] },
+      // v229: doktor 2. katta (y: kat yüksekliği — venues.js › HS_FL 4,4 m)
+      { id: 'npc_doktor', name: 'Dr. Levent', x: 0, z: -2.05, y: 4.25, yaw: 0, av: P.doktor, lines: ['Nerende ağrı var?', 'Serum takalım.', 'Bol su için, dinlenin.'] },
     ],
   },
 };

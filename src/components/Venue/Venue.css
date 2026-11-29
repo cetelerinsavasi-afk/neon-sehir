@@ -348,3 +348,9 @@
 .hb-topbtn.vn-calm-btn:disabled {
   opacity: 0.6;
 }
+/* v229: şehirdeki stüdyolarda (müzik · resim · röportaj) dakika sayacı panelin üstünde */
+.vn-credit-pill.vn-fixed.gs-ring {
+  z-index: 2300;
+  top: calc(9px + env(safe-area-inset-top));
+  pointer-events: none;
+}

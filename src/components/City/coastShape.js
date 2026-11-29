@@ -28,7 +28,10 @@ function rockiness(x, z) {
 export function coastH(x, z) {
   const sx = shoreX(z);
   let h;
-  if (x >= sx) {
+  if (x >= sx && z > 107.5) {
+    // v229: rıhtımın güneyi (marina) deniz — eskiden kordonun doğusu burada da kumsaldı (teknelerin arası kum)
+    h = SEA_Y - Math.min(6, 1.2 + (z - 107.5) * 0.12);
+  } else if (x >= sx) {
     const t = Math.max(0, Math.min(1, (KORDON_X - x) / Math.max(1, KORDON_X - sx)));
     h = -0.12 - 0.48 * Math.pow(t, 1.25);
   } else {

@@ -337,7 +337,9 @@ export function naturalH(x, z) {
 }
 function naturalH0(x, z) {
   const dc = cityDist(x, z);
-  if (dc <= 0) return -0.5;
+  // v229: şehir dikdörtgeninin içindeki deniz (marina, liman önü) — eskiden −0,5 (suyun üstü) → teknelerin
+  // arasına kum dolmuştu; rıhtımın (z 104 + 2,9) ötesi deniz tabanı
+  if (dc <= 0) return z > 107.5 ? Math.max(-6, -3 - (z - 104) * 0.2) : -0.5;
   const amp = ss(0, 260, dc);
   let h = fbm(x / 230, z / 230) * 26 * amp + fbm(x / 60 + 7, z / 60) * 4 * amp;
   h += amp * 6;

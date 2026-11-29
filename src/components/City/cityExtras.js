@@ -222,9 +222,10 @@ function jetPlaceIn(g, m3, scene, x, y, z, yaw, lean, thrust, t) {
   g.position.set(x + Math.sin(yaw) * zl, y + yl, z + Math.cos(yaw) * zl);
   g.rotation.set(lean, yaw, 0);
 }
-function hvPlace(g, x, y, z, yaw, roll, floor, t) {
+function hvPlace(g, x, y, z, yaw, roll, floor, t, pitch = 0, spin = 0) {
   g.position.set(x, y, z);
-  g.rotation.set(0, yaw, 0);
+  g.rotation.set(0, yaw + spin, 0);
+  if (pitch) g.rotateX(-pitch); // v229: burun kalkışta yukarı, inişte aşağı
   g.rotateZ(roll);
   const gl = g.userData.glow,
     h = Math.max(0, y - floor);
@@ -269,7 +270,7 @@ export function shotGadget(scene, f, p, floorY) {
 }
 
 export function installExtras(ctx) {
-  const { container, scene, camera, self, me, W, keys, sound, camRay, ring, blockers, camPos, groundY, standY, blockedAt, canStand, freeNear, obstTop } = ctx;
+  const { container, scene, camera, self, me, W, keys, sound, camRay, ring, blockers, camPos, groundY, standY, blockedAt, canStand, freeNear, obstTop, surfProbe, surfReady } = ctx;
   const KEYH = [];
   const T = THREE,
     CT = container,
@@ -354,7 +355,21 @@ export function installExtras(ctx) {
     const c = r.hc.get(key);
     if (c !== undefined) return c;
     let y = r.top;
-    const ms = roofMeshes(r);
+    // v229: binalar birleştirildiği için kitte parça kalmıyordu (y hep kutu üstü + 0,5 → belediyede batma, pistte gömülme):
+    // görünen yüzey motorun yükseklik haritasından (anten / tabela gibi kutunun 4,5 m üstündekiler sayılmaz)
+    let probed = !1,
+      later = !1;
+    if (surfProbe) {
+      try {
+        const py = surfProbe(x, z, r.bt + 4.5, r.bt - 3.5, !0); // kutunun 4,5 m üstü: kule / anten → duvar
+        if (py === undefined) later = !0; // bölge haritası henüz yok → bu kare eski tahmin, önbelleğe yazılmaz
+        else if (py != null) {
+          y = py;
+          probed = !0;
+        }
+      } catch {}
+    }
+    const ms = probed ? [] : roofMeshes(r);
     if (ms.length) {
       RRC.set(RO0.set(x, r.bt + 6, z), RDN);
       RRC.far = 9.5; // kutu üstünün 3,5 m altına kadar (çatı katı / korkuluk içi)
@@ -366,6 +381,7 @@ export function installExtras(ctx) {
         }
       } catch {}
     }
+    if (later) return y;
     if (r.hc.size > 600) r.hc.clear();
     r.hc.set(key, y);
     return y;
@@ -374,8 +390,8 @@ export function installExtras(ctx) {
     let b = null,
       by = -1e9;
     for (const r of roofs()) {
-      if (r.y0 > ym || Math.abs(x - r.cx) > r.R || Math.abs(z - r.cz) > r.R || !inR(r, x, z, m)) continue;
-      const y = roofY(r, x, z);
+      if (r.y0 > ym || Math.abs(x - r.cx) > r.R + 1 || Math.abs(z - r.cz) > r.R + 1 || !inR(r, x, z, m)) continue;
+      const y = surfAt(r, x, z); // v229: kutunun dışındaki kenar payında yüzey kutunun içinden ölçülür
       if (y > ym || y <= by) continue;
       b = r;
       by = y;
@@ -572,6 +588,7 @@ export function installExtras(ctx) {
       return q != null ? q : hsW(x, z, y);
     };
   /* ---------- roof walking / falling ---------- */
+  const EDGE = 0.3; // v229: çatıda kutunun bu kadar dışında da durulur (korkuluk, saçak)
   const RF = { roof: null, fall: null, down: null, px: self.x, pz: self.z, vx: 0, vz: 0 };
   let SHK = 0;
   const HX = { on: !1, orb: 0, lcy: 0, ot: 0, cp: null, near: !1 };
@@ -586,7 +603,7 @@ export function installExtras(ctx) {
     const v = zG(x, z, y);
     if (v != null) return v;
     if (RF.roof && !HX.on) {
-      const r = roofAt(x, z, y + 0.9, 0); // v228: kenar payı yok (0,12 m'lik şeritte düş-in döngüsü oluyordu)
+      const r = roofAt(x, z, y + 0.9, -EDGE); // v229: görünen korkuluk / saçak kutunun biraz dışında — oraya da basılır
       if (r && Math.abs(r.top - y) < 1) return r.top;
     }
     return null;
@@ -597,7 +614,26 @@ export function installExtras(ctx) {
     if (RF.roof) return !wallHit(x, z, 0.22, y); // v228: görünen yüzeye göre (görünmez duvar yok)
     return null;
   };
+  // v229: çatı kenarından düşerken binanın cephesinin içine "girilmesin" — kutunun dışına (kenar + 0,5 m) itilir
+  const pushOut = (r) => {
+    if (!r || r.pseudo || !Number.isFinite(r.hw)) return;
+    const dx = self.x - r.cx,
+      dz = self.z - r.cz;
+    let lx = dx * r.c - dz * r.s,
+      lz = dx * r.s + dz * r.c;
+    const ox = Math.abs(lx) - r.hw,
+      oz = Math.abs(lz) - r.hd,
+      M = 0.5;
+    if (ox > M || oz > M) return; // zaten dışarıda
+    if (ox >= oz) lx = Math.sign(lx || 1) * (r.hw + M);
+    else lz = Math.sign(lz || 1) * (r.hd + M);
+    self.x = r.cx + lx * r.c + lz * r.s;
+    self.z = r.cz - lx * r.s + lz * r.c;
+    me.x = self.x;
+    me.z = self.z;
+  };
   const startFall = (vy = 0, crash = !1) => {
+    if (RF.roof && !crash) pushOut(RF.roof);
     RF.fall = { vy, y0: me.y, ym: me.y, t: 0, vx: RF.vx, vz: RF.vz, crash };
     RF.roof = null;
     self.target = null;
@@ -618,7 +654,7 @@ export function installExtras(ctx) {
     RF.px = self.x;
     RF.pz = self.z;
     if (RF.roof) {
-      const r = roofAt(self.x, self.z, me.y + 0.9, 0); // v228: durma payı (0) ⊃ iniş payı (0,05) → düş-in döngüsü yok
+      const r = roofAt(self.x, self.z, me.y + 0.9, -EDGE); // v229: durma payı (kutu + EDGE) ⊃ iniş payı (0,05) → düş-in döngüsü yok
       if (r && Math.abs(r.top - me.y) < 1) {
         RF.roof = r;
         me.y += (r.top - me.y) * Math.min(1, dt * 14);
@@ -1393,7 +1429,12 @@ export function installExtras(ctx) {
     }
   };
   const debM = new T.MeshStandardMaterial({ color: `#1f1c1b`, roughness: 0.9, metalness: 0.3 });
+  // v229: patlama sadece yakındakiler için (uzaktaysak ses, sarsıntı, bildirim yok — enkaz yine düşer)
+  const BOOM_R = 160;
+  const nearBoom = (x, z) => HX.on || PAX.on || Math.hypot(x - self.x, z - self.z) < BOOM_R;
   const explode = (x, y, z, water) => {
+    const dd = HX.on || PAX.on ? 0 : Math.hypot(x - self.x, z - self.z);
+    if (dd >= BOOM_R) return;
     if (water) {
       splash(x, y, z);
       for (let i = 0; i < 8; i++) smoke(x + (Math.random() - 0.5) * 3, y, z + (Math.random() - 0.5) * 3, `#dfe8ee`);
@@ -1433,8 +1474,8 @@ export function installExtras(ctx) {
         });
       }
     }
-    SHK = Math.max(SHK, 1);
-    boom(water);
+    SHK = Math.max(SHK, Math.max(0, 1 - dd / 90));
+    boom(water, Math.max(0.15, 1 - dd / BOOM_R));
   };
   const fxTick = (dt) => {
     for (let i = FX.length - 1; i >= 0; i--) {
@@ -1538,7 +1579,7 @@ export function installExtras(ctx) {
     AU.lfo.frequency.setTargetAtTime(2 + H.rpm * 15, t, 0.1);
     AU.tu.frequency.setTargetAtTime(160 + H.rpm * 720, t, 0.25);
   };
-  const boom = (w) => {
+  const boom = (w, vol = 1) => {
     if (!AC || sound.muted) return;
     try {
       const s = AC.createBufferSource();
@@ -1548,7 +1589,7 @@ export function installExtras(ctx) {
       lp.frequency.setValueAtTime(w ? 1800 : 900, AC.currentTime);
       lp.frequency.exponentialRampToValueAtTime(80, AC.currentTime + 2);
       const g = AC.createGain();
-      g.gain.setValueAtTime(1.1, AC.currentTime);
+      g.gain.setValueAtTime(1.1 * vol, AC.currentTime);
       g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + 2.1);
       s.connect(lp).connect(g).connect(AC.destination);
       s.start();
@@ -1886,7 +1927,7 @@ export function installExtras(ctx) {
     H.gnd = !1;
     H.wreck = { t: 0, vy: Math.min(H.vy, 0) + (w ? 0 : 4), vx: H.vx * 0.3, vz: H.vz * 0.3, water: w, spin: (Math.random() - 0.5) * 2.5 };
     char(!w);
-    toast(w ? `💥 Helikopter suya çakıldı!` : `💥 Helikopter çarptı ve patladı!`);
+    if (nearBoom(px, pz)) toast(w ? `💥 Helikopter suya çakıldı!` : `💥 Helikopter çarptı ve patladı!`);
     ui();
   };
   HX.cam = (dt) => {
@@ -2865,7 +2906,8 @@ export function installExtras(ctx) {
   const gxFloor = (x, z, y, tol = 0.05) => {
     let f = gH(x, z),
       roof = null,
-      water = !1;
+      water = !1,
+      unk = !1;
     const zr = zG(x, z, y + tol);
     if (zr != null && zr <= y + tol && zr > f) f = zr;
     const r = roofAt(x, z, y + tol, 0.05);
@@ -2878,10 +2920,18 @@ export function installExtras(ctx) {
       try {
         const ot = obstTop(x, z, 0.2);
         if (ot < Infinity && ot > f && ot <= y + tol) f = ot;
+        else if (ot === Infinity) {
+          // v229: boyu bilinmeyen yapı (durak, büfe, iskele…): görünen üstü
+          const ut = unkTop(x, z, f);
+          if (ut != null) {
+            if (ut > f && ut <= y + tol) f = ut;
+            if (ut <= y + tol) unk = !0;
+          }
+        }
       } catch {}
     }
     // çatı listesinde olmayan bina / yapı: engel kutusunun üstü (jetpack'le üstüne konulur)
-    if (!roof && blockedAt(x, z)) {
+    if (!roof && !unk && blockedAt(x, z)) {
       try {
         RRC.set(RO0.set(x, y + tol + 0.01, z), RDN);
         RRC.far = 60;
@@ -2960,6 +3010,9 @@ export function installExtras(ctx) {
     GX.fuel = 1;
     GX.empty = !1;
     GX.lastJ = !0;
+    GX.trick = null; // v229
+    GX.land = 0;
+    GX.pitch = 0;
     GX.yaw = WR(self.camYaw + Math.PI);
     RF.roof = null;
     self.target = null;
@@ -2978,6 +3031,53 @@ export function installExtras(ctx) {
     if (Math.abs(WR(self.camYaw - (GX.lcy ?? self.camYaw))) > 1e-4) GX.ot = NOW();
     if (moving && NOW() - (GX.ot || 0) > 1800) self.camYaw += WR(yaw + Math.PI - self.camYaw) * Math.min(1, dt * 2.2);
     GX.lcy = self.camYaw;
+  };
+  // v229: boyu bilinmeyen engel hücresinin üst yüzeyi (0,5 m'lik ızgarada önbellek) — null: yüzey yok, undefined: yoklanamadı
+  const UNK = new Map();
+  let unkBudget = 0,
+    unkFrame = -1;
+  const unkTop = (x, z, gy) => {
+    const key = Math.round(x * 2) * 100003 + Math.round(z * 2);
+    if (UNK.has(key)) return UNK.get(key);
+    if (!surfProbe) return undefined;
+    // bölge haritası hazırsa yoklama O(1) (bütçe yok); hazır değilse karede en çok 1 bölge kurulur (≈20 ms)
+    if (!(surfReady && surfReady(x, z))) {
+      const f = Math.floor(NOW() / 16);
+      if (f !== unkFrame) {
+        unkFrame = f;
+        unkBudget = 1;
+      }
+      if (unkBudget <= 0 && !GX.nb) return undefined;
+      unkBudget--;
+    }
+    let y = null;
+    try {
+      y = surfProbe(Math.round(x * 2) / 2, Math.round(z * 2) / 2, gy + 40, gy + 0.05, !1, !!GX.nb);
+    } catch {
+      return undefined;
+    }
+    if (y === undefined) return undefined;
+    if (UNK.size > 6000) UNK.clear();
+    UNK.set(key, y);
+    return y;
+  };
+  // v229: uçarken çevredeki (3×3 × 32 m) bölgelerin yükseklik haritası önceden kurulur — karede en çok bir bölge
+  // (bölge sınırında "görünmez duvar" anı olmasın)
+  let warmF = -1e9;
+  const gxWarm = () => {
+    if (!surfProbe || !surfReady) return;
+    const f = NOW();
+    if (f - warmF < 150) return; // en çok ~7 bölge / sn (telefonda kare düşmesin)
+    warmF = f;
+    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      const x = self.x + dx * 32,
+        z = self.z + dz * 32;
+      if (surfReady(x, z)) continue;
+      try {
+        surfProbe(x, z, 1e4, -1e4, !1, !0);
+      } catch {}
+      return;
+    }
   };
   // v228 — jetpack / uçan kaykay çarpışması: yükseklik bilen. feet: ayağın (kaykayın altının) yüksekliği.
   // Engel ancak üstü ayağın step kadar üstündeyse durdurur (arabanın, bankın, çitin üstünden atlanır;
@@ -3005,11 +3105,16 @@ export function installExtras(ctx) {
       try {
         gy = groundY(x, z);
       } catch {}
+      // v229: boyu bilinmeyen engel (otobüs durağı, inşaat iskelesi, park etmiş araba, korkuluk, büfe, pota…):
+      // görünen üst yüzeyi yoklanır — üstünden uçulur / atlanır. Yoklanamazsa eskisi gibi 10 m'ye kadar duvar.
+      const top = unkTop(x, z, gy);
+      if (top !== undefined) return top == null ? !0 : top <= feet + step;
       return feet - gy >= 10;
     }
     return t <= feet + step;
   };
   const jetStep = (dt) => {
+    gxWarm();
     dt = Math.min(dt, 0.05);
     // helikopterdeki gibi: joystick yukarı / aşağı = ileri / geri, sağ / sol = dön (kamera arkadan takip eder).
     // Sağdaki YÜKSEL / ALÇAL düğmeleri (helikopterinkiler). Bilgisayarda aynı işler klavyeyle de yapılır.
@@ -3128,6 +3233,7 @@ export function installExtras(ctx) {
     return !0;
   };
   const hovStep = (dt) => {
+    gxWarm();
     dt = Math.min(dt, 0.05);
     GX.t = (GX.t || 0) + dt;
     const k = keys,
@@ -3170,6 +3276,7 @@ export function installExtras(ctx) {
         GX.air = !0;
         GX.vy = 8.5;
         thud(0.1);
+        if (Math.abs(GX.sp) > 5) GX.trick = 0; // v229: hızlıyken zıplayınca 360° dönüş (shove-it)
       }
     }
     if (GX.air) {
@@ -3178,6 +3285,7 @@ export function installExtras(ctx) {
       GX.vy = Math.max(GX.vy, jump ? -3.5 : -30);
       GX.y += GX.vy * dt;
       if (GX.y <= want && GX.vy < 0) {
+        GX.land = Math.min(1, Math.max(GX.land || 0, -GX.vy / 12)); // v229: iniş yaylanması
         if (GX.vy < -11) {
           SHK = Math.max(SHK, 0.35);
           dust(self.x, F.f, self.z, 0.9);
@@ -3191,6 +3299,18 @@ export function installExtras(ctx) {
     }
     GX.lastJ = jump;
     GX.roll += (-turn * (0.18 + CL(Math.abs(GX.sp) / 10, 0, 1) * 0.32) - GX.roll) * Math.min(1, dt * 5); // dönerken içe yatar
+    // v229 — SÜZÜLME HİSSİ: burun yükselirken kalkar / inerken eğilir, hızlanırken hafif kalkar; süzülürken
+    // (ZIPLA basılı, iniyor) kollar açık, gövde rüzgâra yatık; zıplama dönüşü; inişte dizler yaylanır
+    const acc = (GX.sp - (GX.psp ?? GX.sp)) / Math.max(dt, 1e-3);
+    GX.psp = GX.sp;
+    const pT = GX.air ? CL(GX.vy * 0.04, -0.38, 0.32) : CL(acc * 0.012, -0.08, 0.12) + Math.sin(GX.t * 1.7) * 0.025;
+    GX.pitch = (GX.pitch || 0) + (pT - (GX.pitch || 0)) * Math.min(1, dt * 6);
+    GX.glide = GX.air && jump && GX.vy < 0;
+    if (GX.trick != null) {
+      GX.trick += dt / 0.75;
+      if (GX.trick >= 1 || !GX.air) GX.trick = null;
+    }
+    GX.land = Math.max(0, (GX.land || 0) - dt * 3.2);
     GX.floor = F.f;
     me.x = self.x;
     me.z = self.z;
@@ -3207,7 +3327,9 @@ export function installExtras(ctx) {
   const gxPost = () => {
     const t = NOW() / 1e3;
     if (GX.on && GX.kind === `jet`) jetPlace(jetM, me.m3, me.x, me.y, me.z, GX.yaw, GX.lean, GX.air ? GX.thr : 0, t);
-    if (GX.on && GX.kind === `hover`) hvPlace(hovM, me.x, GX.y, me.z, GX.yaw, GX.roll, GX.floor ?? GX.y - HOV_H, t);
+    const tr = GX.trick != null ? GX.trick : null;
+    const spin = tr == null ? 0 : (tr < 0.5 ? 2 * tr * tr : 1 - (-2 * tr + 2) ** 2 / 2) * Math.PI * 2; // yumuşak 360°
+    if (GX.on && GX.kind === `hover`) hvPlace(hovM, me.x, GX.y, me.z, GX.yaw, GX.roll, GX.floor ?? GX.y - HOV_H, t, GX.pitch || 0, spin);
     if (!GX.on) return;
     const M3 = me.m3 && me.m3.root.visible ? me.m3 : null;
     if (!M3) return;
@@ -3228,18 +3350,26 @@ export function installExtras(ctx) {
         });
       }
     } else {
-      r.rotation.set(GX.roll * 0.9, GX.yaw - Math.PI / 2, 0); // yan duruş: dönüş yönüne yatar
+      // v229: gövde kaykayla birlikte burun açısına + rüzgâra yatar, zıplama dönüşünde döner
+      const spd = CL(Math.abs(GX.sp) / 20, 0, 1),
+        land = GX.land || 0,
+        gl = GX.glide ? 1 : 0,
+        tuck = tr != null ? Math.sin(tr * Math.PI) : 0,
+        rise = GX.air && GX.vy > 0 ? Math.min(1, GX.vy / 8) : 0;
+      r.rotation.set(GX.roll * 0.9 - spd * 0.12 - gl * 0.15, GX.yaw - Math.PI / 2 + spin, (GX.pitch || 0) * 0.85);
+      const crouch = 0.6 + spd * 0.35 + land * 0.7 + tuck * 0.6 + rise * 0.25 - gl * 0.25;
       M3.legs.forEach((l, i) => {
-        l.hip.rotation.x = -0.3;
-        l.knee.rotation.x = 0.6;
-        l.hip.rotation.z = (i ? 1 : -1) * 0.28;
+        l.hip.rotation.x = -crouch * 0.5;
+        l.knee.rotation.x = crouch;
+        l.hip.rotation.z = (i ? 1 : -1) * (0.28 + gl * 0.06);
       });
       M3.arms.forEach((a) => {
-        a.sh.rotation.z = a.sx * 1.05 + Math.sin(t * 2 + a.sx) * 0.08;
-        a.sh.rotation.x = 0;
-        a.el.rotation.x = -0.2;
+        const sway = Math.sin(t * (GX.air ? 3.2 : 2) + a.sx) * (0.08 + gl * 0.1);
+        a.sh.rotation.z = a.sx * (1.05 + gl * 0.4 + rise * 0.25 - tuck * 0.35) + sway;
+        a.sh.rotation.x = -tuck * 0.5 + gl * 0.15;
+        a.el.rotation.x = -0.2 - tuck * 0.6;
       });
-      r.position.y -= 0.1;
+      r.position.y -= 0.1 + land * 0.18 + tuck * 0.12;
     }
   };
   // başka oyuncu jetpack / uçan kaykayla (k: 2 / 3)

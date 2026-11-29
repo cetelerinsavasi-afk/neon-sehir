@@ -3669,7 +3669,7 @@ export const CATALOG = [
   // v66 — YENİ EŞYALAR
   { k: 'cafetable', name: 'Kafe Masası (2 Sandalye)', cat: 'masa', icon: '☕', tints: 'cafeset', build: cafeTable, box: [0.95, 0.4], seats: [[-0.62, 0.52, -0.06], [0.62, 0.52, -0.06]] },
   { k: 'bartable', name: 'Bar Masası', cat: 'masa', icon: '🍸', tints: 'wood', build: barTable, box: [0.35, 0.35] },
-  { k: 'officedesk', name: 'Makam Masası', cat: 'masa', icon: '💼', tints: 'wood', build: officeDesk, boxes: [[0, 0, 1.0, 0.45], [0, 0.95, 0.3, 0.3]], seats: [[0, 0.55, 0.97]] },
+  { k: 'officedesk', name: 'Makam Masası', cat: 'masa', icon: '💼', tints: 'wood', build: officeDesk, boxes: [[0, 0, 1.0, 0.45], [0, 0.95, 0.3, 0.3]], seats: [[0, 0.55, 0.97, Math.PI]] }, // v229: koltuk masaya dönük (eskiden masası bulunamayınca ters oturuluyordu)
   { k: 'washer', name: 'Çamaşır Makinesi', cat: 'banyo', icon: '🫧', tints: 'appliance', build: washer(false), box: [0.31, 0.3] },
   { k: 'dryer', name: 'Kurutma Makinesi', cat: 'banyo', icon: '🌀', tints: 'appliance', build: washer(true), box: [0.31, 0.3] },
   { k: 'pcstation', name: 'İnternet Kafe İstasyonu', cat: 'elektronik', icon: '🖥️', tints: 'neon', build: pcStation, box: [0.66, 0.38] },

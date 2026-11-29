@@ -781,18 +781,22 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
     }
     const R = pinRouteRef.current;
     const now = performance.now();
-    if (!R || R.pin !== pin || Math.hypot(R.x - mx, R.z - mz) > 5 || now - R.at > 2000) {
+    // v229: helikopterdeyken yol tarifi dümdüz (kuş uçuşu); binince / inince hemen değişir
+    const air = Boolean(engineRef.current?.inAir?.());
+    if (!R || R.pin !== pin || R.air !== air || Math.hypot(R.x - mx, R.z - mz) > 5 || now - R.at > 2000) {
       let pts = null;
-      try {
-        pts = navRoute({ x: mx, z: mz }, { x: pin.x, z: pin.z }); // v160.5: gerçek en kısa yol (köy / göl yolları dahil)
-      } catch {
-        pts = null;
+      if (!air) {
+        try {
+          pts = navRoute({ x: mx, z: mz }, { x: pin.x, z: pin.z }); // v160.5: gerçek en kısa yol (köy / göl yolları dahil)
+        } catch {
+          pts = null;
+        }
       }
       if (!pts || pts.length < 2) pts = [{ x: mx, z: mz }, { x: pin.x, z: pin.z }];
       if (Math.hypot(pts[0].x - mx, pts[0].z - mz) > 0.5) pts.unshift({ x: mx, z: mz });
       let len = 0;
       for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
-      pinRouteRef.current = { pin, x: mx, z: mz, at: now, pts, len };
+      pinRouteRef.current = { pin, air, x: mx, z: mz, at: now, pts, len };
     }
     return pinRouteRef.current;
   }, []);
@@ -2521,7 +2525,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
             </Suspense>
           )}
           {!guest && uid && <HomeInstruments apiRef={homeInstrRef} homeId={homeInside ? engineRef.current?.homeId?.() : null} items={homeInside ? engineRef.current?.homeItems?.() : null} inside={homeInside} user={user} name={myName} flash={flash} />}
-          {!guest && uid && <GameStudios apiRef={gameStudioRef} flash={flash} />}
+          {!guest && uid && <GameStudios apiRef={gameStudioRef} flash={flash} onSeat={(on) => engineRef.current?.seatHold?.('studio', on)} />}
           {!guest && uid && <HomeJukebox open={homeJuke && homeInside} inside={homeInside} onClose={() => setHomeJuke(false)} />}
           {!guest && uid && <HomePanel eng={engineRef.current} uid={uid} inside={homeInside} flash={flash} evtRef={homeEvtRef} Sheet={Sheet} listOpen={evlerOpen} onListClose={() => setEvlerOpen(false)} onInfo={setHomeInfo} settingsReq={homeSetReq} />}
           {/* v157 — oyunun mekânları (camii, banka, karakol, belediye): işlemler içeride */}

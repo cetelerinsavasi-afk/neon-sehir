@@ -1,6 +1,8 @@
 import { useImperativeHandle, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { shopAction } from '../../services/gameActions';
 import { GAME_STUDIOS } from '../../../functions/v196Shared.js';
+import NetCreditRing from '../Venue/NetCreditRing';
 
 // =============================================================================
 // v228 — OYUNUN STÜDYOLARI (şehirde): Neon Haber Ajansı (röportaj), Neon Resim Atölyesi (tuval),
@@ -39,7 +41,7 @@ async function startOnce(houseId, itemId, price) {
   return shopAction({ op: 'netStart', houseId, itemId, expect: price });
 }
 
-export default function GameStudios({ apiRef, flash }) {
+export default function GameStudios({ apiRef, flash, onSeat }) {
   const [open, setOpen] = useState(null); // { studio, houseId, price, name }
   const busyRef = useRef(false);
   useImperativeHandle(
@@ -64,6 +66,7 @@ export default function GameStudios({ apiRef, flash }) {
           }
           if (r?.charged) flash?.(`${STUDIO_ACT[z.studio].split(' ')[0]} −${fmt(r.charged)} altın (1 dk)`);
           setOpen({ studio: z.studio, houseId: g.id, price: g.price, name: g.name });
+          onSeat?.(true); // v229: panel açıkken koltuktan kalkılmaz
         } catch (e) {
           const m = String(e?.message || '');
           flash?.(/device-full/.test(m) ? 'Dolu — yandakine geç.' : /gold/.test(m) ? `Altının yetmiyor (${fmt(g.price)}/dk).` : /price-changed/.test(m) ? 'Fiyat değişti, tekrar dene.' : m || 'Olmadı, tekrar dene.');
@@ -75,9 +78,18 @@ export default function GameStudios({ apiRef, flash }) {
     [open, flash]
   );
   if (!open) return null;
-  const close = () => setOpen(null);
+  const close = () => {
+    setOpen(null);
+    onSeat?.(false);
+  };
   const houseDoc = { id: open.houseId, name: open.name, ownerUid: '__game__', bizGame: true };
   const Panel = PANELS[open.studio];
   if (!Panel) return null;
-  return <Panel houseId={open.houseId} houseDoc={houseDoc} price={open.price} isOwner={false} flash={flash} onClose={close} />;
+  // v229: internet kafedeki gibi dakika sayacı (panelin üstünde)
+  return (
+    <>
+      <Panel houseId={open.houseId} houseDoc={houseDoc} price={open.price} isOwner={false} flash={flash} onClose={close} />
+      {createPortal(<NetCreditRing houseId={open.houseId} className="vn-fixed gs-ring" />, document.body)}
+    </>
+  );
 }

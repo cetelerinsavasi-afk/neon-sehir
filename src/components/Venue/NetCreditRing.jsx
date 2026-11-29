@@ -22,11 +22,14 @@ export default function NetCreditRing({ houseId = null, className = '' }) {
   const left = Math.min(60, Math.max(0, Math.ceil((s.creditUntilMs - now) / 1000)));
   const p = Math.min(1, left / 60);
   const warn = Number(player?.gold || 0) < Number(s.lastPrice || 0);
+  // v229: stüdyolar (müzik · resim · röportaj) için kendi simgesi
+  const ic = { mixer: '🎛️', easel: '🎨', newsdesk: '🎙️' }[s.deviceKey] || '🖥️';
+  const tt = { mixer: 'Müzik stüdyosu', easel: 'Resim atölyesi', newsdesk: 'Haber stüdyosu' }[s.deviceKey];
   const size = 34;
   const r = 13;
   const c = 2 * Math.PI * r;
   return (
-    <span className={`vn-credit-pill${warn ? ' warn' : ''} ${className}`} title={s.deviceKey === 'mixer' ? 'Müzik stüdyosu: ödenmiş süren' : 'İnternet kafe: ödenmiş oyun süren'}>
+    <span className={`vn-credit-pill${warn ? ' warn' : ''} ${className}`} title={tt ? `${tt}: ödenmiş süren` : 'İnternet kafe: ödenmiş oyun süren'}>
       <span className={`vn-credit${warn ? ' warn' : ''}`}>
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
           <circle cx={size / 2} cy={size / 2} r={r} className="bg" />
@@ -35,7 +38,7 @@ export default function NetCreditRing({ houseId = null, className = '' }) {
         <b>{left}</b>
       </span>
       <span className="vn-credit-txt">
-        {s.deviceKey === 'mixer' ? '🎛️' : '🖥️'} {left} sn kaldı
+        {ic} {left} sn kaldı
         {warn && <small>Altının sonraki dakikaya yetmiyor</small>}
       </span>
     </span>

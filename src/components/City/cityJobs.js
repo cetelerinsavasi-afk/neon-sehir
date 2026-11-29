@@ -515,6 +515,7 @@ export function createJobRunner({ engine, call, onUi, onToast, onPaid }) {
   let tgt = null; // pusula için: şu anki hedef
   let routeAt = 0;
   let routeFrom = null;
+  let routeAir = false; // v229: son rota helikopterde mi çizildi
   function target(t) {
     tgt = t ? { ...t } : null;
     E()?.jobTarget(t);
@@ -528,15 +529,19 @@ export function createJobRunner({ engine, call, onUi, onToast, onPaid }) {
     const t = performance.now();
     const moved = !routeFrom || Math.hypot(p.x - routeFrom.x, p.z - routeFrom.z) > 6;
     const farR = isFar(p) || isFar(tgt);
-    if (t - routeAt < (tgt.follow ? 700 : farR ? 3000 : 1500) && !moved) return;
-    if (t - routeAt < (farR ? 1200 : 350)) return;
+    // v229: helikopterdeyken rota dümdüz; binince / inince hemen yenilenir
+    const air = Boolean(E()?.inAir?.());
+    const flip = air !== routeAir;
+    if (!flip && t - routeAt < (tgt.follow ? 700 : farR ? 3000 : 1500) && !moved) return;
+    if (!flip && t - routeAt < (farR ? 1200 : 350)) return;
+    routeAir = air;
     routeAt = t;
     routeFrom = { x: p.x, z: p.z };
     let to = { x: tgt.x, z: tgt.z };
     if (tgt.follow) to = E()?.jobSuspectPos() || to;
     // v221: şehir dışı hedeflerde de gerçek en kısa yol (navRoute). worldRoute şehir dışındaki her hedefi
     // Kervankent'e gidiş sanıyordu: madene giden tır rotası Kervankent'e çıkıp oradan düz çizgiyle geri iniyordu.
-    const pts = farR ? trimRoute(navRoute({ x: p.x, z: p.z }, to), 900) : roadRoute({ x: p.x, z: p.z }, to);
+    const pts = air ? [{ x: p.x, z: p.z }, to] : farR ? trimRoute(navRoute({ x: p.x, z: p.z }, to), 900) : roadRoute({ x: p.x, z: p.z }, to);
     // v153: şerit aracın tam altından başlar, hedefin kendisinde biter
     if (pts.length && Math.hypot(pts[0].x - p.x, pts[0].z - p.z) > 0.5) pts.unshift({ x: p.x, z: p.z });
     E()?.jobRoute(pts, tgt.color || '#19e8ff');
