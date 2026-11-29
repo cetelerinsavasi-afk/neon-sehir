@@ -38,7 +38,7 @@ function setup({ inGang = true, day = '2026-10-20' } = {}) {
   return { S, G, fns, calls };
 }
 
-test('güvenli satış: +2.500, şüphe değişmez, çeteye 500; günde en fazla 10', async () => {
+test('güvenli satış: +2.500, şüphe değişmez, çeteye 1.000 (v226); günde en fazla 10', async () => {
   const { G, fns, calls } = setup();
   for (let i = 0; i < 10; i++) await fns.sellContrabandSafe('u1');
   assert.equal(G('users/u1').gold, 25_000);
@@ -46,7 +46,7 @@ test('güvenli satış: +2.500, şüphe değişmez, çeteye 500; günde en fazla
   assert.equal(G('users/u1/inventory/yasakliMadde').quantity, 2);
   assert.deepEqual(G('users/u1').parkSafeSales, { day: '2026-10-20', count: 10 });
   assert.equal(calls.length, 10);
-  assert.equal(calls[0][1], 500);
+  assert.equal(calls[0][1], 1000);
   await assert.rejects(fns.sellContrabandSafe('u1'), /bugünlük bitti/);
   assert.equal(G('users/u1/inventory/yasakliMadde').quantity, 2);
 });

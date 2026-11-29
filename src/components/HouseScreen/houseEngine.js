@@ -11,6 +11,9 @@ import { isAnimalKey } from '../../../functions/animalData.js';
 import { getSharedRenderer, releaseSharedRenderer } from './sharedRenderer.js';
 import { EMOTES, PetFollower, FireAuraFx } from './figureFx.js';
 import { getThumb } from './itemThumbs.js';
+// v226 — karargah / teşkilat / evde de şehirdeki 3D avatar (aynı model, aynı görünüm)
+import { Avatar3D, AVATAR_3D_HIP } from '../City/avatar3d.js';
+import { acquireLook3, releaseLook3, look3Of, sweepLook3 } from '../City/avatarLook3.js';
 export { getSharedRenderer, releaseSharedRenderer, EMOTES, PetFollower, FireAuraFx, getThumb };
 
 // v92 — market arabası: elde itilen araba ve içindeki ürünler (en fazla 12)
@@ -121,7 +124,9 @@ const WATER_SHORE_AT = 0.3; // kıyıya bu kadar yakınken en sığ
 const WATER_DEEP_AT = 0.3 + (2.5 - 0.3) * 1.5; // 3,6 m — v120: 1,5 kat yavaş
 const WATER_SEARCH = 4; // kıyı araması (hücre) ≥ WATER_DEEP_AT
 const WATER_TILE_KEY = 'zp_su';
-const WALK_SPEED = 3.0;
+// v226: WALK_SPEED 3.0 → şehirdeki gibi hızlı yürüyüş (şehir: RUN_SPEED 6.2, her zaman açık) — karargah / mekân içinde de
+const RUN_SPEED = 6.2;
+const wrapAng = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_ITEMS = 500; // v92: 300 → 400 · v113: 400 → 500 (sunucu: functions/houseCatalogData.js MAX_ITEMS_PER_HOUSE)
 const AV_UNIT = 1.75 / 507; // avatar SVG birimi → metre (figür ~507 birim = 1.75 m)
 const AV_PLANE_H = 580 * AV_UNIT;
@@ -153,7 +158,9 @@ export const PERF_TIERS = [
   { name: 'düşük', dpr: 1.35, shadows: false, shadowEvery: 0, pool: 2, ceil: 6, env: true, fps: 60 },
   { name: 'en düşük', dpr: 1.2, shadows: false, shadowEvery: 0, pool: 0, ceil: 2, env: false, fps: 30 },
 ];
-const PERF_DEFAULT = IS_ANDROID ? 1 : 0;
+// v226: telefonlar (iPhone dahil) ilk kez gölgesiz "düşük" seviyeden başlar (şehir gibi); cihaz rahatsa
+// kalite kendiliğinden yükselir. Kalabalık karargahta ilk dakikalarda bellek / ısınma daha az.
+const PERF_DEFAULT = IS_ANDROID || (typeof navigator !== 'undefined' && /iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) ? 2 : 0;
 function readPerfTier() {
   try {
     const raw = localStorage.getItem(PERF_KEY);
@@ -200,6 +207,9 @@ function savePerfTier(v) {
 
 
 // --- Avatar dokuları ---------------------------------------------------------
+const AV_TEX_PHONE = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
+const AV_TEX_W = AV_TEX_PHONE ? 208 : 320;
+const AV_TEX_H = AV_TEX_PHONE ? 377 : 580;
 const avatarTexCache = new Map();
 function avatarTextures(avatar) {
   const av = avatar || DEFAULT_AVATAR;
@@ -208,7 +218,12 @@ function avatarTextures(avatar) {
   if (entry) return entry;
   entry = { ready: false, tex: {} };
   avatarTexCache.set(key, entry);
-  if (avatarTexCache.size > 60) avatarTexCache.delete(avatarTexCache.keys().next().value);
+  if (avatarTexCache.size > 60) {
+    // v226: önbellekten düşen avatarın dokuları ekran kartından da bırakılır (eskiden sadece listeden siliniyordu)
+    const k0 = avatarTexCache.keys().next().value;
+    Object.values(avatarTexCache.get(k0)?.tex || {}).forEach((t) => t?.dispose?.());
+    avatarTexCache.delete(k0);
+  }
   const poses = ['idle', 'walk1', 'walk2', 'sit'];
   let left = poses.length;
   poses.forEach((pose) => {
@@ -216,13 +231,14 @@ function avatarTextures(avatar) {
     const markup = buildFullAvatarSvgMarkup(av, { pose, animFire: av?.acc?.aura === 'fire' }).replace(/<ellipse cx="160" cy="562"[^>]*\/>/, '');
     const img = new Image();
     img.onload = () => {
+      // v226: telefonda küçük doku (şehirdeki gibi 208×377 — ekran kartı belleği ~2,4 kat az)
       const c = document.createElement('canvas');
-      c.width = 320;
-      c.height = 580;
-      c.getContext('2d').drawImage(img, 0, 0, 320, 580);
+      c.width = AV_TEX_W;
+      c.height = AV_TEX_H;
+      c.getContext('2d').drawImage(img, 0, 0, AV_TEX_W, AV_TEX_H);
       const t = new THREE.CanvasTexture(c);
       t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = 4;
+      t.anisotropy = AV_TEX_PHONE ? 1 : 4;
       entry.tex[pose] = t;
       left -= 1;
       if (left === 0) entry.ready = true;
@@ -327,12 +343,31 @@ class AvatarFigure {
     this.setIdentity(name, avatar);
   }
   setIdentity(name, avatar) {
-    this.name = name || 'Oyuncu';
-    this.renderName();
+    // v226 KASMA: ağdan her konum kaydında (odada yürüyen her oyuncu için saniyede ~3 kez) herkesin
+    // avatarı (~8 KB) metne çevriliyor ve ad etiketi yeniden yazılıyordu → sürekli çöp + sayfa düzeni.
+    // Aynı avatar nesnesi ve aynı ad gelirse hiçbir şey yapılmaz (şehirdeki v191 düzeltmesinin aynısı).
+    const nm = name || 'Oyuncu';
+    if (this.idSet && avatar === this.avRef && nm === this.name) return;
+    this.idSet = true;
+    this.avRef = avatar;
+    if (nm !== this.name || !this.nameDone) {
+      this.name = nm;
+      this.nameDone = true;
+      this.renderName();
+    }
     const key = JSON.stringify(avatar || DEFAULT_AVATAR);
     if (key !== this.avKey) {
       this.avKey = key;
-      this.tex = avatarTextures(avatar);
+      // v226 BELLEK: 3D avatar kullanılan canlı ekranda 2D figür dokuları (4 poz × 320×580) baştan çizilmez —
+      // sadece 3D görünüm hazırlanamazsa (eski cihaz / hata) yedek olarak çizilir (ensure2d).
+      this.av2d = avatar;
+      this.tex = this.scene?.userData?.wait3d ? { ready: false, tex: {}, lazy: true } : avatarTextures(avatar);
+      // v226: 3D görünüm (hazırlanırken eski 3D görünüm kalır — arada 2D'ye dönmez)
+      if (this.scene?.userData?.fig3d) {
+        const prev = this.l3;
+        this.l3 = acquireLook3(avatar);
+        releaseLook3(prev);
+      }
     }
     // v135 — hareketli ateş aurası
     const fire = avatar?.acc?.aura === 'fire';
@@ -429,13 +464,14 @@ class AvatarFigure {
       const dx = this.tx - this.x;
       const dz = this.tz - this.z;
       const d = Math.hypot(dx, dz);
-      if (d > 4) {
+      if (d > 6) {
         this.x = this.tx;
         this.z = this.tz;
       } else if (d > 0.001) {
         // sabit hızla hedefe (ağ aralıklarında takılmasın)
         // v73: konum ~0,65 sn'de bir geldiği için orantılı yaklaşım (araya duraklama girmesin)
-        const step = Math.min(d, Math.max(WALK_SPEED * 0.6, d * 2.2) * dt);
+        // v226: herkes hızlı yürüyor (6,2 m/sn) → takip hızı da ona göre; ışınlanma eşiği 4 → 6 m
+        const step = Math.min(d, Math.max(RUN_SPEED * 0.6, d * 2.2) * dt);
         this.x += (dx / d) * step;
         this.z += (dz / d) * step;
       }
@@ -481,8 +517,83 @@ class AvatarFigure {
     let pose = 'idle';
     if (seatPos && !stand) pose = 'sit';
     else if (this.moving || forceWalk) {
-      this.walkT += dt * (forceWalk ? 0.7 : 1);
+      this.walkT += dt * (forceWalk ? 0.7 : 1.6); // v226: koşu adımı (şehirdeki gibi)
       pose = Math.floor(this.walkT / 0.16) % 2 ? 'walk2' : 'walk1';
+    }
+    // v226 — 3D avatar (şehirdeki model). Yön = en son yürüdüğü yön (konumdan hesaplanır, ağdan ek veri yok);
+    // oturunca koltuğun yönü. Kâğıt yüzey sahnede kalır ama çizilmez (ateş aurası ona bağlı).
+    const mdx = this.x - (this.px ?? this.x);
+    const mdz = this.z - (this.pz ?? this.z);
+    this.px = this.x;
+    this.pz = this.z;
+    const md2 = mdx * mdx + mdz * mdz;
+    if (!seatPos && md2 > 1e-7 && md2 < 9) this.yawT = Math.atan2(mdx, mdz);
+    if (seatPos && this.seatYaw != null) this.yawT = this.seatYaw;
+    if (this.yawT == null) this.yawT = ang;
+    if (this.yaw == null) this.yaw = this.yawT;
+    this.yaw = wrapAng(this.yaw + wrapAng(this.yawT - this.yaw) * (dt > 0 ? Math.min(1, dt * 12) : 1));
+    let look3 = this.l3 ? look3Of(this.l3) : null;
+    if (!look3 && this.m3?.look) look3 = this.m3.look;
+    if (look3 && this.m3 && !this.m3.setLook(look3)) this.drop3d();
+    if (look3 && !this.m3) {
+      try {
+        this.m3 = new Avatar3D(look3);
+        this.m3.hideFire = true; // ateş aurası FireAuraFx ile (çift alev olmasın)
+        this.group.add(this.m3.root);
+      } catch (err) {
+        console.warn('3d avatar (ev):', err);
+        this.m3 = null;
+        look3 = null;
+      }
+    }
+    const use3 = Boolean(look3 && this.m3);
+    if (use3) {
+      const sitting = Boolean(seatPos) && !stand;
+      const deep = !seatPos && (this.sinkCur || 0) > 0.75;
+      const em = this.emote ? { kind: this.emote.kind, e: (now - this.emote.t0) / 1000 } : null;
+      const r = this.m3.root;
+      r.visible = true;
+      r.rotation.y = this.yaw;
+      this.m3.pose({
+        dt,
+        t: now / 1000,
+        walkT: this.walkT * 1.3,
+        walk: (this.moving || forceWalk) && !seatPos,
+        sit: sitting,
+        drive: false,
+        swim: deep && this.moving,
+        tread: deep && !this.moving,
+        tilt: em ? 0 : tilt,
+        emote: em,
+        hold: Boolean(this.holding),
+      });
+      const hip = this.m3.hipH || AVATAR_3D_HIP;
+      const base = seatPos && stand ? seatPos.y + lift : lift - (this.sinkCur || 0);
+      let ry = base;
+      if (sitting) ry = base + (seatPos.y - hip + 0.03 - base) * this.m3.kSit;
+      ry += (-0.12 - ry) * this.m3.kSwim; // yüzerken gövde su yüzeyinde
+      r.position.set(0, ry, 0);
+      this.mat.visible = false;
+      // eldeki yiyecek / içecek gerçekten elde
+      if (this.heldSprite.parent !== this.m3.hand) {
+        this.m3.hand.add(this.heldSprite);
+        this.heldSprite.scale.set(0.8, 0.8, 1);
+        this.heldSprite.position.set(0, 0, 0);
+      }
+      this.m3.root.updateMatrixWorld(true);
+      this.handWorld = this.m3.hand.getWorldPosition(this.handWorld || new THREE.Vector3());
+    } else {
+      if (this.m3) this.m3.root.visible = false;
+      // v226: 3D görünüm hazırlanırken (en çok 2,5 sn) 2D figür gösterilmez — avatar 2D'den 3D'ye "dönüşmez",
+      // doğrudan 3D belirir. Hazırlanamazsa (eski cihaz / hata) 2D figür kalır.
+      const waiting = Boolean(this.l3) && this.scene.userData.wait3d && !this.l3.look3 && this.l3.retryAt !== Infinity && now - (this.wait3At ??= now) < 2500;
+      this.mat.visible = !waiting;
+      if (!waiting && this.tex.lazy) this.tex = avatarTextures(this.av2d); // 3D yok → yedek 2D figür
+      this.handWorld = null;
+      if (this.heldSprite.parent !== this.group) {
+        this.group.add(this.heldSprite);
+        this.heldSprite.scale.set(0.34, 0.34, 1);
+      }
     }
     if (this.tex.ready) {
       const t = this.tex.tex[pose];
@@ -494,7 +605,14 @@ class AvatarFigure {
     }
     this.plane.scale.set(this.facingLeft ? -1 : 1, 1, 1);
     this.fireFx?.update(now, this.plane.visible);
-    if (this.holding) {
+    if (this.holding && use3) {
+      // v226: 3D'de silah elin olduğu yerde, namlu baktığı yöne
+      if (this.heldGun) {
+        this.heldGun.position.set(this.handWorld.x - this.x, this.handWorld.y, this.handWorld.z - this.z);
+        this.heldGun.rotation.set(0, this.yaw - Math.PI / 2, 0);
+        this.heldGun.scale.set(1, 1, 1);
+      }
+    } else if (this.holding) {
       // el hizası: gövdenin yanında, kameraya doğru biraz önde
       const side = this.facingLeft ? -1 : 1;
       const rx = Math.cos(ang) * side;
@@ -553,7 +671,20 @@ class AvatarFigure {
     const top = this.plane.position.y + AV_PLANE_H / 2 - 0.12;
     return v.set(this.x, top, this.z);
   }
+  // v226: 3D modeli bırak (eldeki eşya modelle birlikte gitmesin)
+  drop3d() {
+    if (!this.m3) return;
+    if (this.heldSprite.parent !== this.group) {
+      this.group.add(this.heldSprite);
+      this.heldSprite.scale.set(0.34, 0.34, 1);
+    }
+    this.m3.dispose();
+    this.m3 = null;
+  }
   dispose(scene) {
+    this.drop3d();
+    releaseLook3(this.l3);
+    this.l3 = null;
     this.fireFx?.dispose();
     this.fireFx = null;
     scene.remove(this.group);
@@ -810,6 +941,8 @@ export function createHouseEngine(
   const owned = []; // bu sahneye ait, dispose edilecek kaynaklar
 
   const scene = new THREE.Scene();
+  scene.userData.fig3d = true; // v226: oyuncular şehirdeki 3D avatarla (geri alma: false)
+  scene.userData.wait3d = !snapshot; // fotoğraf karesinde beklenmez (hazır değilse 2D çizilir)
   scene.background = new THREE.Color('#07080d');
   scene.environment = env;
   scene.environmentIntensity = 0.32;
@@ -1594,6 +1727,15 @@ export function createHouseEngine(
       if (ctl.running !== busy) ctl.setRunning(busy);
     });
   }
+  // v226: koltuğun dünyadaki yönü (oturan 3D avatar öne bakar — koltuk eşyasının +z yönü)
+  const seatQ = new THREE.Quaternion();
+  const seatE = new THREE.Euler();
+  function seatYawOf(seat) {
+    const e = seat && objs.get(seat.id);
+    if (!e?.obj) return null;
+    e.obj.getWorldQuaternion(seatQ);
+    return seatE.setFromQuaternion(seatQ, 'YXZ').y;
+  }
   function seatWorld(seat, out = new THREE.Vector3()) {
     if (!seat) return null;
     const e = objs.get(seat.id);
@@ -2364,8 +2506,8 @@ export function createHouseEngine(
       f /= mag;
       s /= mag;
       const yaw = view === '2d' ? topCur.az : self.camYaw;
-      vx = (-Math.sin(yaw) * f + Math.cos(yaw) * s) * WALK_SPEED * dt;
-      vz = (-Math.cos(yaw) * f - Math.sin(yaw) * s) * WALK_SPEED * dt;
+      vx = (-Math.sin(yaw) * f + Math.cos(yaw) * s) * RUN_SPEED * dt; // v226: şehirdeki gibi hızlı
+      vz = (-Math.cos(yaw) * f - Math.sin(yaw) * s) * RUN_SPEED * dt;
     } else if (self.target) {
       const dx = self.target.x - self.x;
       const dz = self.target.z - self.z;
@@ -2380,7 +2522,7 @@ export function createHouseEngine(
         self.path = null;
         targetRing.visible = false;
       } else {
-        const step = Math.min(d, WALK_SPEED * dt);
+        const step = Math.min(d, RUN_SPEED * dt); // v226: şehirdeki gibi hızlı
         vx = (dx / d) * step;
         vz = (dz / d) * step;
         // takılma kontrolü (eşyaya çarpıp ilerleyemiyorsa dur)
@@ -2547,6 +2689,7 @@ export function createHouseEngine(
     });
     return best;
   }
+  let look3SweepT = 30;
   function frame(dt) {
     const t = clock.elapsedTime;
     const now = performance.now();
@@ -2579,6 +2722,7 @@ export function createHouseEngine(
     });
     if (self.fig) {
       const sw = self.seat ? seatWorld(self.seat, seatV) : null;
+      self.fig.seatYaw = self.seat ? seatYawOf(self.seat) : null; // v226: 3D avatar koltuğun yönüne bakar
       self.fig.update(dt, camera, now, sw ? sw.clone() : null, seatStand(self.seat));
       // v81: yayın kamerası açıkken (göz görüşünde bile) kendi avatarın görünür
       const selfVis = mode === 'walk' && (view !== 'fp' || Boolean(fixedPose));
@@ -2587,6 +2731,7 @@ export function createHouseEngine(
     }
     others.forEach((o) => {
       const sw = o.seat && isUsable(o.seat.id) ? seatWorld(o.seat, new THREE.Vector3()) : null;
+      o.fig.seatYaw = sw ? seatYawOf(o.seat) : null;
       o.fig.update(dt, camera, now, sw, seatStand(o.seat));
     });
 
@@ -2594,6 +2739,12 @@ export function createHouseEngine(
     if (lightTimer <= 0) {
       lightTimer = 0.3;
       updateLightPool(focus);
+    }
+    // v226: kullanılmayan 3D avatar görünümleri 30 sn'de bir süpürülür (60 sn boşta kalan bırakılır)
+    look3SweepT -= dt;
+    if (look3SweepT <= 0) {
+      look3SweepT = 30;
+      sweepLook3(60_000);
     }
 
     const it = findInteract();
@@ -2698,6 +2849,34 @@ export function createHouseEngine(
       setTier(perfTier - 1, now);
     }
   }
+  // v226 — ÇÖKME KAYDI karargah / mekân içinde de (şehirdeki v225 kaydıyla aynı anahtar): 10 sn'de bir son durum
+  // localStorage 'neon.mem'e yazılır; uygulama burada beklenmedik kapanırsa admin bir sonraki açılışta özeti görür
+  // (st: 'karargah' / 'mekân'). Sunucuya hiçbir şey gönderilmez.
+  let memSaveAt = 0;
+  const memT0 = performance.now();
+  function memMark(nowMs) {
+    if (snapshot || spectate || nowMs - memSaveAt < 10_000) return;
+    memSaveAt = nowMs;
+    try {
+      const inf = renderer.info;
+      const pm = performance.memory;
+      localStorage.setItem('neon.mem', JSON.stringify({ at: Date.now(), up: Math.round((nowMs - memT0) / 1000), tex: inf.memory?.textures || 0, geo: inf.memory?.geometries || 0, prog: inf.programs?.length || 0, heap: pm ? Math.round(pm.usedJSHeapSize / 1e6) : null, lim: pm ? Math.round(pm.jsHeapSizeLimit / 1e6) : null, pl: others.size + 1, car: 0, st: String(scene.userData.memTag || 'mekân'), vis: 1 }));
+    } catch {
+      /* yoksay */
+    }
+  }
+  // arka plana geçince: işletim sistemi uygulamayı orada kapatırsa "çökme" sayılmasın
+  const onMemVis = () => {
+    if (!document.hidden || !memSaveAt || snapshot || spectate) return;
+    memSaveAt = 0; // öne gelince hemen yeniden yazılır
+    try {
+      const m = JSON.parse(localStorage.getItem('neon.mem') || 'null');
+      if (m) localStorage.setItem('neon.mem', JSON.stringify({ ...m, vis: 0, at: Date.now() }));
+    } catch {
+      /* yoksay */
+    }
+  };
+  if (!snapshot && !spectate) document.addEventListener('visibilitychange', onMemVis);
   function loop() {
     raf = requestAnimationFrame(loop);
     if (document.hidden || paused || renderer.__lost) {
@@ -2706,6 +2885,7 @@ export function createHouseEngine(
       return;
     }
     const nowMs = performance.now();
+    memMark(nowMs);
     if (lastRafAt && !typing) perfRaw(nowMs - lastRafAt);
     lastRafAt = nowMs;
     const cap = typing ? Math.min(30, PERF_TIERS[perfTier].fps) : PERF_TIERS[perfTier].fps;
@@ -3198,6 +3378,10 @@ export function createHouseEngine(
       setTier(Math.max(0, Math.min(PERF_TIERS.length - 1, Math.round(v))), performance.now());
     },
     // v145: sky — açık hava gökyüzü rengi (seyyar satıcılar: gece); verilmezse gündüz mavisi
+    // v226: çökme kaydında hangi ekranda olunduğu ('karargah' / 'mekân')
+    setMemTag(tag) {
+      scene.userData.memTag = tag || 'mekân';
+    },
     setOutdoor(on, sky = null) {
       outdoor = Boolean(on);
       ceiling.visible = !on;
@@ -3651,6 +3835,7 @@ export function createHouseEngine(
           o.fig.emote = o.frozen.emote && EMOTE_EMOJI[o.frozen.emote.kind] ? { kind: o.frozen.emote.kind, t0: now - Math.max(0, Math.min(EMOTE_MS, Number(o.frozen.emote.at) || 0)) } : null;
         }
         const sw = o.seat ? seatWorld(o.seat, new THREE.Vector3()) : null;
+        o.fig.seatYaw = sw ? seatYawOf(o.seat) : null;
         o.fig.update(0, camera, now, sw, seatStand(o.seat));
       });
       updateShowers();
@@ -3679,6 +3864,17 @@ export function createHouseEngine(
       if (entrance) disposeObject(entrance.obj);
       others.forEach((o) => o.fig.dispose(scene));
       self.fig?.dispose(scene);
+      if (!snapshot) setTimeout(() => sweepLook3(60_000), 0); // v226: kimsenin kullanmadığı 3D görünümler (60 sn sonra) bırakılır
+      // v226: düzgün çıkış — bu ekranın çökme işareti silinir (şehir dönünce kendi işaretini yazar)
+      if (!snapshot && !spectate) {
+        document.removeEventListener('visibilitychange', onMemVis);
+        try {
+          const m = JSON.parse(localStorage.getItem('neon.mem') || 'null');
+          if (m && m.st === String(scene.userData.memTag || 'mekân')) localStorage.removeItem('neon.mem');
+        } catch {
+          /* yoksay */
+        }
+      }
       // sahneye ait geometri/malzemeler (renderer ORTAK — dispose edilmez)
       scene.traverse((o) => {
         if (o.geometry) o.geometry.dispose();

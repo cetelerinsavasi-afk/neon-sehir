@@ -372,8 +372,34 @@ export function createCityNet({ uid, name, avatar, onPlayer, onPlayerGone, onCar
   // dönünce ilk tick'te hemen yeniden yazılır.
   let away = false;
   let awayT = 0;
-  function setAway(on) {
+  // v226 — ŞEHİR ARKADA BEKLERKEN DİNLEMEYİ BIRAK: karargah / ev / işletme şehrin üstündeyken şehir
+  // eskiden çevredeki 9 hücreyi dinlemeye devam ediyordu → kapının önünden geçen her oyuncunun konumu
+  // indiriliyor, figürü ve dokuları (görünmeyen şehirde) kuruluyordu: karargahta kalabalıkken boşa ağ,
+  // işlemci ve bellek (telefonda "oyundan atma"nın bir parçası). Artık örtülü kaldıktan 3 sn sonra dinleme
+  // tamamen bırakılır (oyuncular şehirden kalkar → dokuları serbest kalır); dönünce aynı hücrelere yeniden
+  // abone olunur, çevredekiler ~1 sn içinde geri gelir. Firestore yok; RTDB indirmesi AZALIR.
+  let deep = false;
+  let deepT = 0;
+  let unsubbed = false;
+  function setAway(on, deepOn = false) {
     on = Boolean(on);
+    const wantDeep = on && Boolean(deepOn);
+    if (wantDeep !== deep && !dead) {
+      deep = wantDeep;
+      clearTimeout(deepT);
+      if (deep) {
+        deepT = setTimeout(() => {
+          if (!deep || dead || readOnly) return;
+          [...unsubs.keys()].forEach(unsubscribe);
+          subCells = new Set();
+          unsubbed = true;
+          refresh(); // görünen oyuncu / araçlar 3,5 sn sonra kalkar (onPlayerGone)
+        }, 3000);
+      } else if (unsubbed) {
+        unsubbed = false;
+        if (myCell) setInterest(myCell);
+      }
+    }
     if (on === away || dead) return;
     away = on;
     clearTimeout(awayT);
@@ -502,6 +528,7 @@ export function createCityNet({ uid, name, avatar, onPlayer, onPlayerGone, onCar
     clearInterval(sweep);
     clearTimeout(soonT);
     clearTimeout(awayT);
+    clearTimeout(deepT);
     clearTimeout(retryT);
     try {
       offConn?.();

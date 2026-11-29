@@ -119,12 +119,14 @@ function schedTex() {
   if (typeof document !== 'undefined' && document.hidden) setTimeout(pumpTex, 16);
   else requestAnimationFrame(pumpTex);
 }
-function queueTex(job) {
-  texQ.push(job);
+// v226: front = sıranın başına (kendi avatarımızın 3D görünümü — açılışta ilk o hazırlanır)
+function queueTex(job, front = false) {
+  if (front) texQ.unshift(job);
+  else texQ.push(job);
   schedTex();
 }
 // SVG → (kuyrukta) resim → (kuyrukta) tuval dokusu
-function rasterTex(markup, w, h, aniso, done, isDead, onFail) {
+function rasterTex(markup, w, h, aniso, done, isDead, onFail, front = false) {
   queueTex(() => {
     if (isDead()) return;
     const img = new Image();
@@ -140,9 +142,9 @@ function rasterTex(markup, w, h, aniso, done, isDead, onFail) {
         t.colorSpace = THREE.SRGBColorSpace;
         t.anisotropy = aniso;
         done(t);
-      });
+      }, front);
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup());
-  });
+  }, front);
 }
 function avatarTextures(avatar, light = false) {
   const av = avatar || DEFAULT_AVATAR;
@@ -215,8 +217,12 @@ function ensureBackTex(e, pose) {
 // araçta, özel pozda ve "en düşük" grafik ayarında eski kâğıt figür. applyTier() ayarlar.
 // v215: "en düşük" ayarda da yakındakiler 3D (zayıf telefon kendiliğinden en düşüğe inince herkes 2D kalıyordu)
 const FIG3D_TIER_DIST = [42, 32, 24, 16];
-function requestLook3(e) {
-  if (!e || e.look3 || e.look3Q || !e.ready || !e.tex.idle) return;
+// v226: urgent = kendi avatarımız — 2D dokuların bitmesini beklemeden, kuyruğun başından hazırlanır
+// (açılışta avatar önce varsayılan, sonra 2D, sonra 3D görünüyordu; artık doğrudan 3D belirir)
+function requestLook3(e, urgent = false) {
+  if (!e || e.look3 || e.look3Q || e.disposed) return;
+  if (!urgent && (!e.ready || !e.tex.idle)) return;
+  const F = urgent; // rasterTex / queueTex: sıranın başına
   const W3 = IS_MOBILE ? 208 : 320;
   const H3 = IS_MOBILE ? 377 : 580;
   // v215: çizim / kurulum hatasında takılı kalma: 3 sn sonra tekrar (en çok 4 kez)
@@ -244,7 +250,7 @@ function requestLook3(e) {
       }
       bo?.dispose();
       hc?.dispose();
-    });
+    }, F);
   // v215: pelerin / kanat katmanı (sadece varsa çizilir)
   const plainAv = avatar3DUsesPlain(e.full) ? avatar3DPlain(e.full) : e.full;
   let boSvg = '';
@@ -255,7 +261,7 @@ function requestLook3(e) {
   }
   const withBack = (cb) => {
     if (!boSvg) return cb(null);
-    rasterTex(() => boSvg, W3, H3, 1, cb, () => e.disposed, () => cb(null)); // pelerin çizilemezse onsuz
+    rasterTex(() => boSvg, W3, H3, 1, cb, () => e.disposed, () => cb(null), F); // pelerin çizilemezse onsuz
   };
   // v218: kostümün arka saçı (varsa) ayrı saç kartı olur
   let hcSvg = '';
@@ -274,9 +280,9 @@ function requestLook3(e) {
     const all = () => got.f && got.b && got.hc !== undefined && got.bo !== undefined && make(got.f, got.b, false, got.bo, got.hc, true);
     const o3 = { pose: 'idle', for3d: true };
     withBack((t) => ((got.bo = t), all()));
-    rasterTex(() => buildFullAvatarSvgMarkup(e.full, o3).replace(/<ellipse cx="160" cy="562"[^>]*\/>/, ''), W3, H3, 1, (t) => ((got.f = t), all()), () => e.disposed, fail);
-    rasterTex(() => buildFullAvatarBackSvgMarkup(e.full, o3).replace(/<ellipse cx="160" cy="562"[^>]*\/>/, ''), W3, H3, 1, (t) => ((got.b = t), all()), () => e.disposed, fail);
-    if (hcSvg) rasterTex(() => hcSvg, Math.round(W3 / 2), Math.round(H3 / 2), 1, (t) => ((got.hc = t), all()), () => e.disposed, fail);
+    rasterTex(() => buildFullAvatarSvgMarkup(e.full, o3).replace(/<ellipse cx="160" cy="562"[^>]*\/>/, ''), W3, H3, 1, (t) => ((got.f = t), all()), () => e.disposed, fail, F);
+    rasterTex(() => buildFullAvatarBackSvgMarkup(e.full, o3).replace(/<ellipse cx="160" cy="562"[^>]*\/>/, ''), W3, H3, 1, (t) => ((got.b = t), all()), () => e.disposed, fail, F);
+    if (hcSvg) rasterTex(() => hcSvg, Math.round(W3 / 2), Math.round(H3 / 2), 1, (t) => ((got.hc = t), all()), () => e.disposed, fail, F);
     return;
   }
   // v208: saç + şapka 3D modellenir → gövdeye saçsız / şapkasız çizim giydirilir (kuyrukta, 2 resim)
@@ -284,8 +290,8 @@ function requestLook3(e) {
   const got = { bo: boSvg ? undefined : null };
   const both = () => got.f && got.b && got.bo !== undefined && make(got.f, got.b, true, got.bo);
   withBack((t) => ((got.bo = t), both()));
-  rasterTex(() => buildFullAvatarSvgMarkup(plainAv, { pose: 'idle', for3d: true }).replace(/<ellipse cx="160" cy="562"[^>]*\/>/, ''), W3, H3, 1, (t) => ((got.f = t), both()), () => e.disposed, fail);
-  rasterTex(() => buildFullAvatarBackSvgMarkup(plainAv, { pose: 'idle', for3d: true }).replace(/<ellipse cx="160" cy="562"[^>]*\/>/, ''), W3, H3, 1, (t) => ((got.b = t), both()), () => e.disposed, fail);
+  rasterTex(() => buildFullAvatarSvgMarkup(plainAv, { pose: 'idle', for3d: true }).replace(/<ellipse cx="160" cy="562"[^>]*\/>/, ''), W3, H3, 1, (t) => ((got.f = t), both()), () => e.disposed, fail, F);
+  rasterTex(() => buildFullAvatarBackSvgMarkup(plainAv, { pose: 'idle', for3d: true }).replace(/<ellipse cx="160" cy="562"[^>]*\/>/, ''), W3, H3, 1, (t) => ((got.b = t), both()), () => e.disposed, fail, F);
 }
 const wrapAng = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 let blobTex = null;
@@ -702,8 +708,10 @@ class Fig {
       else if (!use3d && hd < d3 * 2.5) requestLook3(this.tex);
     }
     let look3 = null;
+    // v226: kendi avatarımız 2D dokuları beklemeden, sıranın başından 3D hazırlanır
+    if (use3d && this.isSelf && !this.tex.lazy && !this.tex.look3) requestLook3(this.tex, true);
     if (use3d) {
-      look3 = (this.tex.ready && this.tex.look3) || null;
+      look3 = this.tex.look3 && (this.tex.ready || this.isSelf) ? this.tex.look3 : null;
       if (!look3 && this.tex.ready) requestLook3(this.tex);
       // v215: yeni görünüm (kıyafet / aksesuar değişti) hazırlanırken eski 3D görünüm kalır — arada 2D'ye dönmez
       if (!look3 && this.m3?.look) look3 = this.m3.look;
@@ -765,9 +773,16 @@ class Fig {
         r.rotation.set(r.rotation.x, this.yaw, 0);
       }
       this.mat.visible = false;
+      this.shownOnce = true;
     } else {
       if (this.m3) this.m3.root.visible = false;
-      this.mat.visible = true;
+      // v226 — "2D'DEN 3D'YE DÖNÜŞME" YOK: yakındaki (3D çizilecek) figürün 3D görünümü hazırlanırken kâğıt
+      // figür gösterilmez — avatar doğrudan 3D belirir. Hazırlanamazsa (eski cihaz / hata, 4 deneme) ya da
+      // gecikirse (kendimiz 3 sn, başkaları 2,5 sn) eskisi gibi kâğıt figür görünür.
+      // Daha önce görünmüş figür (uzaktan kâğıt figürle gelip yaklaşan) hiç gizlenmez.
+      const waiting = use3d && !this.shownOnce && !this.tex.lazy && !this.tex.look3 && (this.tex.look3Tries || 0) < 4 && now - (this.wait3At ??= now) < (this.isSelf ? 3000 : 2500);
+      this.mat.visible = !waiting;
+      if (!waiting && this.plane.visible) this.shownOnce = true;
     }
     // v213: 3D'de eldeki eşya gerçekten ELE bağlı (kolla birlikte sallanır, ağza gider);
     // kâğıt figürde eskisi gibi figürün yanında

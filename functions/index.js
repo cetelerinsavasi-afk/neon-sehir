@@ -5972,7 +5972,7 @@ export const sellContrabandToDepo = onCall(async () => {
 //     İstihbarattaysa 500 kimseye gitmez. Çeteye satış başına mesaj gitmez;
 //     gece 00:00'da çete sohbetine günlük özet yazılır (gang/clock.js).
 const PARK_SAFE_SELL_PRICE = 2500;
-const PARK_SAFE_GANG_CUT = 500;
+const PARK_SAFE_GANG_CUT = 1000; // v226: çeteye 1.000 (500'den)
 const PARK_SAFE_DAILY_LIMIT = 10;
 
 async function sellContrabandSafe(uid) {

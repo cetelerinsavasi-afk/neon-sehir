@@ -14,7 +14,7 @@ import CarImg from '../../VehicleCard/CarImg'; // v150: araç görseli = 3D mode
 import { limit, where } from 'firebase/firestore';
 import { fmtClock, istDateKey, istHour, istMidnight, nextWindowStart, truckAttackAt, useDocData, useGang, useGangAction, useNow, useQueryData } from '../GangContext';
 import { AmountInput, Bar, Btn, Card, Chips, Confirm, Deadline, Empty, Logo, Sheet } from '../ui';
-import { DIST_GROUPS, GANG_RULES, LEADERS, PRODUCTS, atLeast, fmt, productOf } from '../gangConstants';
+import { DIST_GROUPS, GANG_RULES, LEADERS, PRODUCTS, atLeast, fmt, orderUnitPrice, productOf } from '../gangConstants';
 import { itemInfo, itemsFor } from '../itemInfo';
 import { nextTradeSunday } from '../tradeSchedule';
 import { useAdPrice } from '../GangMarketSection';
@@ -177,7 +177,8 @@ function OrderSheet({ trucks, routes, state, gangId, memberCount, orders, onClos
   const blink = (keys) => setFlash({ keys, n: Date.now() });
   const route = myRoutes.find((r) => r.id === product);
   const items = product ? itemsFor(product) : [];
-  const half = (key) => Math.floor(itemInfo(key).storePrice / 2);
+  // v226: sunucunun aldığı gerçek adet fiyatı (eskiden mağaza fiyatının yarısı gösteriliyordu)
+  const half = (key) => orderUnitPrice(key, itemInfo(key).storePrice);
   const count = Object.values(qty).reduce((a, b) => a + b, 0);
   const cost = Object.entries(qty).reduce((a, [k, q]) => a + q * half(k), 0);
   const cap = GANG_RULES.TRUCK_CAPACITY[product] || 0;

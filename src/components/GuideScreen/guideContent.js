@@ -200,7 +200,7 @@ export const CATS = [
       lines: [
         L('🛣️', 'Yolu kazanan çete o malı mağaza fiyatının dörtte birine getirir.'),
         L('💰', 'Yük varınca kendiliğinden satılır: fiyatın yarısı çetenin kasasına. Depo yok, ilan yok.'),
-        L('💊', 'Yasaklı maddeyi her çete getirebilir: 00:00’daki her üye için 3 adet, tanesi 1.000. Varınca tanesi 1.500’e satılır.'),
+        L('💊', 'Yasaklı maddeyi her çete getirebilir: 00:00’daki her üye için 5 adet, tanesi 1.000. Varınca tanesi 2.000’e satılır.'),
         L('🚚', 'Tır 100.000 altın, 21 gün yaşar. Sipariş verilince bir sonraki 3 saatlik dilimde yola çıkar, o gece 00:00’da varır.'),
         L('📦', 'Siparişi Pazar–Cuma 00:00–12:00 arası Baba ve Sağ Kol verir.'),
         L('💣', 'Yoldaki tır herkesin hedefi. Yola çıktıktan sonraki 6 saat ihbar, sabotaj ve operasyon zamanı; ardından saldırı başlar ve 24:00’e kadar sürer.'),

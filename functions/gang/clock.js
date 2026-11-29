@@ -154,7 +154,7 @@ export function createClock(core, actions) {
         core.announceIntel(tx, ctx, '🚔', `TIR #${truck.code} operasyonu BAŞARILI — mallar imha edildi, ${fine.toLocaleString('tr-TR')} altınlık sipariş devlet kasasına geçti.`);
         strongest.reward = fine;
       } else if (ownerAlive) {
-        // v196: tır ulaşınca mallar OTOMATİK depoya satılır (yasaklı madde 1.500 · silah / araba mağaza fiyatının %50'si)
+        // v196: tır ulaşınca mallar OTOMATİK depoya satılır (yasaklı madde 2.000 — v226 · silah / araba mağaza fiyatının %50'si)
         const sale = autoSellCargo(tx, ctx, truck.gangId, cargo.items, `tir_${truckId}`);
         core.announce(tx, ctx, truck.gangId, '💰', `Siparişlerden ${sale.toLocaleString('tr-TR')} altın kazandınız. (TIR #${truck.code}${summary ? `: ${summary}` : ''}${live.length ? ' — savunma başarılı' : ''})`);
       } else {

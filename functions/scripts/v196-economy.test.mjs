@@ -151,7 +151,7 @@ test('sabit fiyatlar: salon 1.000, depo 2.000 (güvenli satış 2.500 kalır), s
   assert.equal(GAME_DEPO_PRICES.sell, 2000);
   assert.equal(GAME_DEPO_PRICES.buy, 1500);
   const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-  assert.ok(src.includes('const PARK_SAFE_SELL_PRICE = 2500;') && src.includes('const PARK_SAFE_GANG_CUT = 500;'));
+  assert.ok(src.includes('const PARK_SAFE_SELL_PRICE = 2500;') && src.includes('const PARK_SAFE_GANG_CUT = 1000;'));
   assert.equal(SLOT_GAME_COST, 1400);
   assert.equal(GAME_SLOT_STATE_CUT, 0);
   assert.equal(GAME_LOTTERY_CUT, 0);
@@ -215,23 +215,36 @@ async function tradeGang(h) {
 }
 const kasaOf = (h, gangId) => h.get(`gangs/${gangId}/private/state`).kasa;
 
-test('çete: yasaklı madde 1.000, üye × 3.000 hak; silah / araba %25; depo kapasitesi gerekmez', async () => {
-  assert.equal(GANG.CONTRABAND_ORDER_PER_MEMBER, 3000);
+test('çete: yasaklı madde 1.000, üye × 5.000 hak (v226); silah / araba %25; depo kapasitesi gerekmez', async () => {
+  assert.equal(GANG.CONTRABAND_ORDER_PER_MEMBER, 5000);
   assert.equal(GANG.TRADE_ROUTE_BUY_RATIO, 0.25);
   assert.equal(GANG.CONTRABAND_ORDER_PRICE, 1000);
   const h = await createHarness();
   const G = await tradeGang(h);
   const { truckId } = await h.act(G.baba, 'buyTruck');
   const k0 = kasaOf(h, G.gangId);
-  // 4 üye (00:00 kaydı yok → anlık üye sayısı) × 3.000 = 12.000 = 12 adet
+  // 4 üye (00:00 kaydı yok → anlık üye sayısı) × 5.000 = 20.000 = 20 adet (v226)
   const members = h.get(`gangs/${G.gangId}`).memberCount;
-  const ok = await h.act(G.baba, 'placeOrder', { truckId, product: 'yasakliMadde', items: { yasakliMadde: members * 3 } });
+  const ok = await h.act(G.baba, 'placeOrder', { truckId, product: 'yasakliMadde', items: { yasakliMadde: members * 5 } });
   assert.ok(ok);
-  assert.equal(k0 - kasaOf(h, G.gangId), members * 3 * 1000);
+  assert.equal(k0 - kasaOf(h, G.gangId), members * 5 * 1000);
   await assert.rejects(() => h.act(G.baba, 'buyDepot'), /Depo kapasitesi kalktı/);
 });
 
-test('çete: tır ulaşınca otomatik satış — yasaklı madde 1.500, silah / araba %50; para kasaya, sohbete mesaj', async () => {
+test('v226: yasaklı madde tır ulaşınca 2.000\'e satılır (1.000\'e alınır)', async () => {
+  const h = await createHarness();
+  const G = await tradeGang(h);
+  const { truckId } = await h.act(G.baba, 'buyTruck');
+  const k0 = kasaOf(h, G.gangId);
+  await h.act(G.baba, 'placeOrder', { truckId, product: 'yasakliMadde', items: { yasakliMadde: 4 } });
+  assert.equal(k0 - kasaOf(h, G.gangId), 4 * 1000);
+  const k1 = kasaOf(h, G.gangId);
+  await h.tickTo('2026-09-21', '12:02');
+  await h.tickTo('2026-09-22', '00:05');
+  assert.equal(kasaOf(h, G.gangId) - k1, 4 * 2000);
+});
+
+test('çete: tır ulaşınca otomatik satış — yasaklı madde 2.000 (v226), silah / araba %50; para kasaya, sohbete mesaj', async () => {
   const h = await createHarness();
   const G = await tradeGang(h);
   await h.giveRoute(G.gangId, 'araba', 1_000_000);

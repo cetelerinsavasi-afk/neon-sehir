@@ -505,6 +505,7 @@ export default function HouseScreen({ houseId, onExit, onOpenHeist, onSwitchHous
       },
     });
     engineRef.current = eng;
+    eng.setMemTag?.(isHq ? 'karargah' : 'mekân'); // v226: çökme kaydı
     if (import.meta.env?.DEV) window.__houseEngine = eng; // sadece geliştirme/önizleme
     if (venue) {
       eng.setVenueStations(venue.stations);
@@ -802,10 +803,17 @@ export default function HouseScreen({ houseId, onExit, onOpenHeist, onSwitchHous
             exit('Ev sahibi seni evden çıkardı.');
           } else if (!rejoinRef.current) {
             // kaydım başka bir sebeple düştü (ör. uygulama uzun süre arka planda kaldı) → sessizce yeniden gir
+            // v226: geçici hatada (soğuk başlangıç, ağ) hemen çıkarılmaz — 3 kez daha denenir (girişteki gibi)
             rejoinRef.current = true;
             seenSelfRef.current = false;
-            houseAction({ op: 'enter', houseId })
-              .catch((err) => exit(err?.message || 'Evden ayrıldın.'))
+            const TRANSIENT = ['functions/unavailable', 'functions/deadline-exceeded', 'functions/internal', 'functions/aborted', 'functions/unknown', 'unavailable', 'deadline-exceeded', 'internal', 'aborted', 'unknown'];
+            const rejoin = (n) =>
+              houseAction({ op: 'enter', houseId }).catch((err) => {
+                if (leavingRef.current || n >= 3 || !TRANSIENT.includes(err?.code)) throw err;
+                return new Promise((r) => setTimeout(r, 1500 * (n + 1))).then(() => rejoin(n + 1));
+              });
+            rejoin(0)
+              .catch((err) => !leavingRef.current && exit(err?.message || 'Evden ayrıldın.'))
               .finally(() => {
                 rejoinRef.current = false;
               });
@@ -834,7 +842,11 @@ export default function HouseScreen({ houseId, onExit, onOpenHeist, onSwitchHous
       const pos = { x: st.x, z: st.z, left: st.left, seat: st.seat, emote: em.emote, emoteTs: em.ts };
       const writeFs = () => {
         lastFsAt = now;
-        setDoc(doc(db, 'housePresence', presIdRef.current || user.uid), { ...pos, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
+        // v226: nabız yazımı başarısız olursa (ağ) 60 sn beklemeden ~5 sn sonra yeniden denenir — iki nabız
+        // üst üste kaçarsa sunucu süpürmesi (2 dk) kaydı silip oyuncuyu mekândan düşürüyordu
+        setDoc(doc(db, 'housePresence', presIdRef.current || user.uid), { ...pos, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {
+          lastFsAt = Math.min(lastFsAt, Date.now() - 55_000);
+        });
       };
       if (liveReady() && !presIdRef.current) {
         // v79 — maliyet + akıcılık: yürürken konum RTDB'ye ~0,35 sn'de bir (ucuz,

@@ -61,6 +61,10 @@ export const GANG_RULES = {
   TRUCK_CAPACITY: { araba: 10, silah: 10, yasakliMadde: 100 },
   // v195: tek kaynak functions/gang/config.js — üye × 3.750 altın = üye başına 3 adet (v127: 2.500, v125: 1.250)
   CONTRABAND_ORDER_PER_MEMBER: SERVER_GANG.CONTRABAND_ORDER_PER_MEMBER,
+  // v226: sipariş adet fiyatı sunucuyla AYNI hesap (functions/gang/core.js › unitBuyPrice). Eskiden ekran
+  // mağaza fiyatının yarısını gösteriyordu (yasaklı madde 1.250, silah %50) → limit 2 adette doluyordu.
+  CONTRABAND_ORDER_PRICE: SERVER_GANG.CONTRABAND_ORDER_PRICE,
+  TRADE_ROUTE_BUY_RATIO: SERVER_GANG.TRADE_ROUTE_BUY_RATIO,
   DEPOT_PRICE: 100_000,
   DEPOT_STEP: 100,
   UNIT_SIZE: { araba: 10, silah: 10, yasakliMadde: 1 },
@@ -96,6 +100,11 @@ export const PRODUCTS = [
   { id: 'silah', label: 'Silah', emoji: '🔫', kind: 'weapon' },
   { id: 'araba', label: 'Araba', emoji: '🚗', kind: 'vehicle' },
 ];
+// v226 — sunucudaki unitBuyPrice ile aynı: yasaklı madde sabit (1.000), silah / araba mağaza fiyatının %25'i
+export function orderUnitPrice(key, storePrice) {
+  if (key === 'yasakliMadde') return GANG_RULES.CONTRABAND_ORDER_PRICE;
+  return Math.floor(Number(storePrice || 0) * GANG_RULES.TRADE_ROUTE_BUY_RATIO);
+}
 export function productOf(id) {
   return PRODUCTS.find((p) => p.id === id) || { id, label: id, emoji: '📦' };
 }

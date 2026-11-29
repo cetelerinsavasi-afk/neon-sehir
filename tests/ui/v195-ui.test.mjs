@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isBizPassive } from '../../functions/bizPassive.js';
-import { GANG_RULES } from '../../src/components/Gangs/gangConstants.js';
+import { GANG_RULES, orderUnitPrice } from '../../src/components/Gangs/gangConstants.js';
 import { GANG } from '../../functions/gang/config.js';
 
 const src = (p) => readFileSync(new URL(`../../src/${p}`, import.meta.url), 'utf8');
@@ -42,12 +42,24 @@ test('ömür / tamir: VehicleCard ikiz sabitleri kaldırıldı, itemRules\'tan g
   assert.match(city, /vehicleLifeCap\(f\.cid\)/);
 });
 
-test('çete yasaklı madde: istemci sabiti sunucudan (3.750 = üye başına 3 adet); rehber güncel', () => {
+test('çete yasaklı madde: istemci sabiti sunucudan (v226: 5.000 = üye başına 5 adet); rehber güncel', () => {
   assert.equal(GANG_RULES.CONTRABAND_ORDER_PER_MEMBER, GANG.CONTRABAND_ORDER_PER_MEMBER);
-  assert.equal(GANG_RULES.CONTRABAND_ORDER_PER_MEMBER, 3000); // v196
+  assert.equal(GANG_RULES.CONTRABAND_ORDER_PER_MEMBER, 5000); // v226 (v196: 3.000)
   const g = src('components/GuideScreen/guideContent.js');
-  assert.match(g, /her üye için 3 adet/);
+  assert.match(g, /her üye için 5 adet/);
+  assert.match(g, /2\.000’e satılır/);
   assert.doesNotMatch(g, /üye sayısı × 1\.250/);
+});
+
+test('v226: sipariş ekranı sunucunun adet fiyatını gösterir (yasaklı madde 1.000, silah / araba %25)', () => {
+  assert.equal(orderUnitPrice('yasakliMadde', 2500), GANG.CONTRABAND_ORDER_PRICE);
+  assert.equal(orderUnitPrice('yasakliMadde', 2500), 1000);
+  assert.equal(orderUnitPrice('silah:3', 100_000), Math.floor(100_000 * GANG.TRADE_ROUTE_BUY_RATIO));
+  assert.equal(orderUnitPrice('silah:3', 100_000), 25_000);
+  // üye başına hak tam 5 adet (eskiden ekran 1.250 sayıp 3.000'lik hakta 2 adet bırakıyordu)
+  assert.equal(Math.floor(GANG_RULES.CONTRABAND_ORDER_PER_MEMBER / orderUnitPrice('yasakliMadde', 2500)), 5);
+  const t = src('components/Gangs/tabs/TradeTab.jsx');
+  assert.doesNotMatch(t, /const half = \(key\) => Math\.floor\(itemInfo\(key\)\.storePrice \/ 2\)/);
 });
 
 test('gazete: genel duyuru (duyuru türü) haber metnine girer', () => {

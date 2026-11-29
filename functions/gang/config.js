@@ -105,7 +105,7 @@ export const GANG = {
   // v127: 1.250 → 2.500 (ör. 5 üyeli çete günde 12.500 altınlık = 10 adet)
   // v195: 2.500 → 3.750 = üye başına 3 adet (adet fiyatı 1.250 = Amazor 2.500 × TRADE_ROUTE_BUY_RATIO 0,5;
   //       ör. 10 üyeli çete günde 37.500 altınlık = 30 adet). Yol tutan çetenin savaş limiti değişmedi.
-  CONTRABAND_ORDER_PER_MEMBER: 3000, // v196: üye × 3.000 = üye başına 3 adet (1.000'den)
+  CONTRABAND_ORDER_PER_MEMBER: 5000, // v226: üye × 5.000 = üye başına 5 adet (1.000'den) · v196: 3.000
 
   // --- Depo (ONAYLI) --- her alım +100 kapasite, ömürsüz, satılamaz
   DEPOT_PRICE: 100_000,

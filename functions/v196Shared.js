@@ -112,9 +112,9 @@ export const MENU_PRICES = Object.freeze({
 
 // ---- Çete ticareti (Faz 2.4) ------------------------------------------------------------
 export const GANG_CONTRABAND_ORDER_PRICE = 1000; // adet
-export const GANG_CONTRABAND_ORDER_PER_MEMBER = 3000; // altın (üye başına 3 adet)
+export const GANG_CONTRABAND_ORDER_PER_MEMBER = 5000; // v226: altın (üye başına 5 adet) · v196: 3.000
 export const GANG_ROUTE_BUY_RATIO = 0.25; // silah / araba: mağaza fiyatının %25'i
-export const GANG_AUTO_SELL_CONTRABAND = 1500;
+export const GANG_AUTO_SELL_CONTRABAND = 2000; // v226: 1.000'e alınır, 2.000'e satılır (silah / araba gibi 2 kat) · v196: 1.500
 export const GANG_AUTO_SELL_RATIO = 0.5; // silah / araba: mağaza fiyatının %50'si
 
 // ---- Fabrika (Faz 2.5) --------------------------------------------------------------------

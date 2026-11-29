@@ -69,7 +69,7 @@ import { liveState } from './stadiumMatch.js';
 import ShadyDealPanel from '../ShadyDeal/ShadyDealPanel';
 import SaleToast from '../ShadyDeal/SaleToast';
 import { EMOTES } from '../HouseScreen/figureFx.js'; // v191
-import { createCityEngine } from './cityEngine.js';
+import { createCityEngine, sweepAvatarTextures } from './cityEngine.js';
 import { prepareCityWorld } from './world/outerWorld.js';
 import FactoryWorkButton from '../FactoryScreen/FactoryWorkButton'; // v196 Çalış butonu
 import HomePanel from './HomePanel'; // v196 3 katlı ev
@@ -478,6 +478,36 @@ function shortTeam(name) {
   return `${w[0]} ${w.slice(1).map((x) => `${x[0].toLocaleUpperCase('tr-TR')}.`).join(' ')}`;
 }
 
+// v226 AÇILIŞ HIZI — şehrin dünyası (binalar, yollar, arazi; oyuncudan bağımsız) şehir ekranı açılır açılmaz
+// hazırlanmaya başlar. Eskiden önce oturumun (giriş, cihazdaki kayıt) gelmesi bekleniyor, dünya ANCAK ondan
+// sonra kuruluyordu → telefonda ikisi art arda bekleniyordu. Artık aynı anda: oturum gelirken dünya hazırlanır.
+// Hazırlanan dünya bir kez kullanılır (grafik yeniden kurulursa her zamanki gibi baştan hazırlanır).
+// Okuma / yazma yok.
+let warmWorld = null; // { p: Promise<world>, pct, onPct }
+function warmCityWorld() {
+  if (warmWorld) return;
+  const w = { p: null, pct: 0, onPct: null };
+  w.p = prepareCityWorld({
+    mobile: IS_MOBILE_DEVICE,
+    onStep: (p) => {
+      w.pct = p;
+      w.onPct?.(p);
+    },
+  });
+  w.p.catch(() => {
+    if (warmWorld === w) warmWorld = null;
+  });
+  warmWorld = w;
+}
+function takeWarmWorld(onPct) {
+  const w = warmWorld;
+  warmWorld = null;
+  if (!w) return null;
+  w.onPct = onPct;
+  onPct?.(w.pct);
+  return w.p;
+}
+
 export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnterRace, onOpenBiz, onOpenHouse, covered = false, raceFull = false, gangAlerts = null, phoneBadge = 0, onVisitVenue, onVisitHouse, onEnterHq }) {
   const { user, loading: authLoading } = useAuth();
   // v149 — misafir (giriş yapmamış) da şehri gezer: yürür, oturur, mekân kapılarından girer.
@@ -488,6 +518,15 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
     if (user) setAskSignIn(false);
   }, [user]);
   const { player } = usePlayer();
+  // v226: dünya oturumu beklemeden hazırlanmaya başlar (bkz. warmCityWorld)
+  useState(() => {
+    try {
+      warmCityWorld();
+    } catch {
+      /* hazırlanamazsa şehir açılırken her zamanki gibi denenir */
+    }
+    return null;
+  });
   // v219: kaykay — sahip mi, kiralık süresi (sunucu saati yaklaşık; motor sharedNet saatini kullanır)
   const skateLocalRef = useRef(0);
   const skateRef = useRef({ owned: false, until: 0 });
@@ -879,8 +918,16 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
       // v147.1: grafik kurulamazsa ekran çökmesin (eskiden ana sayfaya atıyordu) — birkaç kez dene
       try {
         // v157: şehir + mekânlar + dış dünya adım adım kurulur (telefonda tek uzun donma olmasın)
-        const world = await prepareCityWorld({ mobile: IS_MOBILE_DEVICE, onStep: (p) => !dead && setLoadPct(p) });
+        const warm = takeWarmWorld((p) => !dead && setLoadPct(p));
+        const world = await (warm || prepareCityWorld({ mobile: IS_MOBILE_DEVICE, onStep: (p) => !dead && setLoadPct(p) }));
         if (dead) return;
+        // v226: oyuncu belgesi (avatar) henüz gelmediyse en çok 3 sn beklenir — avatar önce VARSAYILAN
+        // görünüp sonra kendi görünümüne dönüşmesin (genelde şehir kurulurken çoktan gelmiş olur)
+        if (!isGuest && startRef.current.pubName == null) {
+          const t0 = Date.now();
+          while (!dead && startRef.current.pubName == null && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 60));
+          if (dead) return;
+        }
         build(world);
       } catch (err) {
         console.error('Şehir kurulamadı:', err);
@@ -906,8 +953,8 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
         sharedNet: shared,
         cityAction: (p) => shopAction(p), // v219: kaykay kirası (shopAction › stable)
         skateState: () => ({ ...skateRef.current, until: Math.max(skateRef.current.until, skateLocalRef.current) }), // v221: kiralayınca hemen binilsin
-        avatar: st.avatar,
-        name: st.myName,
+        avatar: startRef.current.avatar || st.avatar, // v226: kurulduğu andaki (güncel) görünüm
+        name: startRef.current.myName || st.myName,
         spawn: st.spawn,
         onInteract: (z) => setZone(z),
         onTick: (s) => {
@@ -1024,7 +1071,8 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
           return;
         }
         // v160: karargah / ev / işletme şehrin üstündeyken kapının önünde görünmeyiz
-        net.setAway(coveredRef.current || storyAwayRef.current);
+        // v226: örtülüyken (karargah / ev / işletme üstte) çevre dinlemesi de bırakılır (bkz. cityNet.setAway)
+        net.setAway(coveredRef.current || storyAwayRef.current, coveredRef.current);
         if (coveredRef.current || storyAwayRef.current) return;
         net.tick(eng.getNetState(), eng.getNetCar());
       }, 100);
@@ -1095,7 +1143,11 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
       e.pause();
       e.hidden(true);
       e.releaseGpu?.();
-      return undefined;
+      // v226: şehir arkada beklerken (karargah / ev / işletme) motor durduğu için kendi doku süpürmesi de
+      // çalışmıyordu. Çevre dinlemesi bırakılınca (cityNet) giden oyuncuların avatar dokuları / 3D
+      // görünümleri burada bırakılır → karargahta telefonun belleği rahatlar.
+      const sw = setInterval(() => sweepAvatarTextures(performance.now(), 8000), 10_000);
+      return () => clearInterval(sw);
     }
     // v159 — YARIŞTA OYUNDAN ATMA: şampiyona / antrenman / bahisli yarış şehrin üstünde açıkken şehir
     // sadece duruyordu; şehrin bütün çizim verisi (binalar, araçlar, dokular) grafik belleğinde kalıyor,
@@ -1246,9 +1298,13 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
 
   // --- v157 mini harita (prototipteki çizim haritası: şehir, otoyol, Kervankent, köyler) ------------
   const mmK = useRef(1.45);
+  const miniBootedRef = useRef(false); // v226: mini harita bir kez kurulduysa sonraki çizimler beklemez
   useEffect(() => {
     if (!ready) return undefined;
-    drawMiniRef.current = () => {
+    // v226 AÇILIŞ AKICILIĞI: mini haritanın ilk çizimi (haritanın kurulması, telefonda ~0,3-1 sn) şehrin
+    // göründüğü İLK ANDA yapılıyordu → oyun açılır açılmaz takılma. Artık şehir göründükten sonra, telefon
+    // boştayken (en geç ~1,5 sn) kurulur; o zamana kadar mini harita boş durur.
+    const drawMini = () => {
       const eng = engineRef.current;
       const c = miniRef.current;
       if (!eng || !c) return;
@@ -1310,7 +1366,25 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
       g.fillText('K', cw / 2 + nx * r, cw / 2 + ny * r + 0.5);
       g.setTransform(1, 0, 0, 1, 0, 0);
     };
-    drawMiniRef.current();
+    let idle = 0;
+    const go = () => {
+      drawMiniRef.current = drawMini;
+      drawMini();
+    };
+    // ilk kurulumdan sonraki yeniden çizimlerde (pin / rota değişince) beklemeye gerek yok
+    if (miniBootedRef.current) go();
+    else {
+      const t = setTimeout(() => {
+        miniBootedRef.current = true;
+        if (window.requestIdleCallback) idle = window.requestIdleCallback(go, { timeout: 900 });
+        else go();
+      }, 600);
+      return () => {
+        clearTimeout(t);
+        if (idle && window.cancelIdleCallback) window.cancelIdleCallback(idle);
+        drawMiniRef.current = null;
+      };
+    }
     return () => {
       drawMiniRef.current = null;
     };

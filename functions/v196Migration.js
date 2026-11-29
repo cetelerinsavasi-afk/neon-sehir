@@ -24,13 +24,16 @@
 // =============================================================================
 
 import { V196_ITEM_PRICES, V196_HOUSE_PRICE, V196_AMAZOR_PRICES, V196_MACHINE_BASE_PRICE, V196_MACHINE_PRICE_STEP, v196SurfacePrice } from './v196Prices.js';
-import { V196_FLAG_DOC, VENUE_SHARE_TYPES, VENUE_CO_ID, VENUE_CO_NAME, GIFT_SHARES_PER_TYPE, REMOVED_DOOR_TYPES, DEFAULT_DOOR_TYPE, isRemovedKey, diamondMachinePriceOf, GANG_AUTO_SELL_CONTRABAND, GANG_AUTO_SELL_RATIO } from './v196Shared.js';
+import { V196_FLAG_DOC, VENUE_SHARE_TYPES, VENUE_CO_ID, VENUE_CO_NAME, GIFT_SHARES_PER_TYPE, REMOVED_DOOR_TYPES, DEFAULT_DOOR_TYPE, isRemovedKey, diamondMachinePriceOf, GANG_AUTO_SELL_RATIO } from './v196Shared.js';
 
 export const V196_REPORT_DOC = 'migrations/v196Report';
 export const V196_PAYOUTS = 'migrations/v196/payouts';
 export const V196_GANG_PAYOUTS = 'migrations/v196/gangPayouts';
 export const MATERIAL_KEYS_V196 = ['tamirMalzemesi', 'silahUpgrade', 'arabaGelistirme'];
 export const MATERIAL_MACHINE_TYPES = ['tamirMalzemesi', 'silahUpgrade', 'arabaGelistirme', 'yasakliMadde'];
+// v226: v196 geçişi çete deposundaki yasaklı maddeyi o günkü otomatik satış fiyatıyla (1.500) kasaya çevirdi.
+// Geçiş bir kez çalıştı (bayrak belgesi); sonradan değişen fiyat (v226: 2.000) geçmişi etkilemesin.
+const V196_DEPOT_CONTRABAND_VALUE = 1500;
 const RETIRED_YASAKLI_MACHINE_VALUE = 100_000; // MACHINE_TYPES.yasakliMadde.price (v38'de emekli)
 export const MATERIAL_BUYOUT_RATIO_V196 = 0.75;
 const BORSA_UNITS = 1_000_000;
@@ -356,7 +359,7 @@ export function buildPlan(data, cfg) {
 
 export function gangAutoSellValue(itemKey, catalogs) {
   const s = String(itemKey);
-  if (s === 'yasakliMadde') return GANG_AUTO_SELL_CONTRABAND;
+  if (s === 'yasakliMadde') return V196_DEPOT_CONTRABAND_VALUE; // v226: geçiş v196 fiyatıyla sabit (otomatik satış 2.000'e çıktı)
   if (s.startsWith('silah:')) return Math.floor(num(catalogs?.WEAPON_CATALOG?.[Number(s.slice(6))]?.price) * GANG_AUTO_SELL_RATIO);
   if (s.startsWith('araba:')) return Math.floor(num(catalogs?.VEHICLE_CATALOG?.[Number(s.slice(6))]?.price) * GANG_AUTO_SELL_RATIO);
   return 0;

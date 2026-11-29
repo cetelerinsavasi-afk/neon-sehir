@@ -28,8 +28,15 @@ const rt = () => {
 };
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
+// v226 — GEÇİCİ AĞ SORUNU OYUNU KALICI OLARAK FIRESTORE'A DÜŞÜRMESİN:
+// Eskiden üst üste 3 zaman aşımı (telefonda kısa bir ağ kopması yeter) oturumun SONUNA KADAR RTDB'yi
+// kapatıyordu → mekânda yürürken her ~0,65 sn'de bir Firestore yazımı (odadaki herkese okuma), kasma.
+// Artık: izin reddi (kurallar) → kalıcı; zaman aşımı → sadece 30 sn ara, sonra RTDB yeniden denenir.
+// Ayrıca aynı kayda aynı anda tek yazım gider: ağ yavaşken yazımlar üst üste birikmez (bağlantı
+// gelince topluca gönderilip takılma yapmaz), en son konum kazanır.
+let pauseUntil = 0;
 // RTDB kullanılabilir mi? (false → çağıran Firestore'a yazar)
-export const liveReady = () => !broken;
+export const liveReady = () => !broken && Date.now() >= pauseUntil;
 
 const pick = (o) => {
   const out = {};
@@ -48,35 +55,60 @@ const pathOf = (room, uid) => `live/${room.split('/').map(safe).join('/')}/${saf
 
 const disconnectArmed = new Set();
 let failures = 0;
+const slots = new Map(); // kayıt yolu → { busy, next }
 
-// Konumu RTDB'ye yazar. Döner: true (gitti) | false (çağıran Firestore'a yazsın)
+async function writeOnce(key, data) {
+  const { m, db } = await rt();
+  const r = m.ref(db, key);
+  if (!disconnectArmed.has(key)) {
+    disconnectArmed.add(key);
+    m.onDisconnect(r).remove().catch(() => disconnectArmed.delete(key));
+  }
+  await withTimeout(m.set(r, { ...pick(data), t: m.serverTimestamp() }), 4000);
+}
+
+// Konumu RTDB'ye yazar. Döner: true (gitti / sırada) | false (çağıran Firestore'a yazsın)
 export async function liveWrite(room, uid, data) {
-  if (broken || !room || !uid) return false;
+  if (!liveReady() || !room || !uid) return false;
+  const key = pathOf(room, uid);
+  let slot = slots.get(key);
+  if (!slot) slots.set(key, (slot = { busy: false, next: null }));
+  if (slot.busy) {
+    slot.next = data; // önceki yazım sürerken gelen: sadece en sonuncusu gider
+    return true;
+  }
+  slot.busy = true;
+  let d = data;
   try {
-    const { m, db } = await rt();
-    const r = m.ref(db, pathOf(room, uid));
-    const key = pathOf(room, uid);
-    if (!disconnectArmed.has(key)) {
-      disconnectArmed.add(key);
-      m.onDisconnect(r).remove().catch(() => disconnectArmed.delete(key));
+    while (d) {
+      slot.next = null;
+      await writeOnce(key, d);
+      failures = 0;
+      d = slot.next;
     }
-    await withTimeout(m.set(r, { ...pick(data), t: m.serverTimestamp() }), 4000);
-    failures = 0;
     return true;
   } catch (err) {
     const code = String(err?.code || err?.message || '');
-    // izin reddi → kurallar yok/eski: bu oturumda kalıcı olarak Firestore'a dön.
-    // Zaman aşımı → geçici olabilir; üst üste 3 kez olursa dön.
-    if (/permission|PERMISSION_DENIED/i.test(code) || ++failures >= 3) {
+    if (/permission|PERMISSION_DENIED/i.test(code)) {
+      // izin reddi → kurallar yok/eski: bu oturumda kalıcı olarak Firestore'a dön
       broken = true;
       console.warn('Canlı konum (RTDB) kullanılamıyor, Firestore ile devam:', code);
+    } else if (++failures >= 3) {
+      // ağ yavaş / kopuk: 30 sn ara (bağlantı gelince RTDB kendi sırasını gönderir), sonra yeniden dene
+      failures = 0;
+      pauseUntil = Date.now() + 30_000;
+      console.warn('Canlı konum (RTDB) yavaş, 30 sn sonra yeniden denenecek:', code);
     }
     return false;
+  } finally {
+    slot.busy = false;
+    slot.next = null;
   }
 }
 
 export async function liveRemove(room, uid) {
   if (broken || !room || !uid) return;
+  slots.delete(pathOf(room, uid));
   try {
     const { m, db } = await rt();
     await withTimeout(m.remove(m.ref(db, pathOf(room, uid))), 3000);
