@@ -5,6 +5,7 @@
 // (ör. Camii: mermer kaplama + ahşap kapı; Silahçı: tuğla + metal kapı).
 // Yerel koordinat: önü +z. lot = { w, d } parsel iç ölçüsü.
 // =============================================================================
+import { studioFront, isStudioShop, STUDIO_SHOP_DEPTH } from './world/studios.js'; // v228
 import { shopFront, assignShops } from './world/avatarShops.js'; // v219
 import { THREE, M, boxGeo, planeGeo, facadeMat, isRealFacade, facadeTrim, facadeKind, FACADE_TILE, glowMat, basicGlow, GLASS, canvasTex, rng, hash, roundRect } from './kit.js';
 
@@ -1019,14 +1020,16 @@ export function buildFiller(kit, lot, seed, { tall = 1, plaza = false, motoShop 
   const tc = tamirShop ? fronts.filter((c) => c.front.street).sort((a, b) => b.front.w - a.front.w)[0] || null : null;
   // v219: berber / giyim / aksesuar / kostümcü — caddeye bakan dükkânlara soldan sağa yerleşir
   // 3+ dükkân: blok caddeye bakan TEK geniş bina olur, zemin katında yan yana dükkânlar (dükkânlar sokağı)
-  if (shops && shops.length > 2) {
+  if (shops && (shops.length > 2 || shops.some(isStudioShop))) {
     const tw = w - 2;
     const td = d - 2;
     const c0 = plan[0];
-    const sw = Math.min(7.2, tw / shops.length - 1.4);
+    // v228: stüdyo dükkânları (resim atölyesi · büfe · müzik stüdyosu) daha geniş ve derin
+    const studio = shops.some(isStudioShop);
+    const sw = studio ? tw / shops.length - 0.5 : Math.min(7.2, tw / shops.length - 1.4);
     const row = shops.map((K, i) => ({ K, x: -tw / 2 + (tw / shops.length) * (i + 0.5) }));
-    tower(kit, { w: tw, d: td, h: Math.max(c0.h, 15), x: 0, z: 0, style: c0.style, crown: c0.crown, seed: c0.seed, hole: { h: 3.4, depth: 6.2, spans: row.map((q) => [q.x - sw / 2, q.x + sw / 2]) } });
-    row.forEach((q) => shopFront(kit, { x: q.x, z: 0, td, front: { x: q.x, w: sw }, avShop: q.K }));
+    tower(kit, { w: tw, d: td, h: Math.max(c0.h, 15), x: 0, z: 0, style: c0.style, crown: c0.crown, seed: c0.seed, hole: { h: 3.4, depth: studio ? STUDIO_SHOP_DEPTH : 6.2, spans: row.map((q) => [q.x - sw / 2, q.x + sw / 2]) } });
+    row.forEach((q) => (isStudioShop(q.K) ? studioFront : shopFront)(kit, { x: q.x, z: 0, td, front: { x: q.x, w: sw }, avShop: q.K }));
     kit.item('streetlamp', w / 2 - 0.6, d / 2 - 0.6, 4);
     return;
   }

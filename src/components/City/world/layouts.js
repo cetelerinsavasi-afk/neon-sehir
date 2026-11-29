@@ -578,6 +578,68 @@ export const NEW_VENUES = {
       { id: 'npc_taksici2', name: 'Taksici Selim', x: 2.7, z: -0.6, av: P.netci, lines: ['Sahil tarafı boş, oraya geçeceğim.', 'Plakam 34 T 1907, unutma!'] },
     ],
   },
+  // v228 — HABER AJANSI (hastane ile motor galerisinin arasındaki bina): iki haber stüdyosu (röportaj, dakikası
+  // 1.000 — functions/v196Shared.js GAME_STUDIOS.haber, istasyon kimlikleri aynı), haber merkezi, danışma.
+  haber: {
+    name: 'Neon Haber Ajansı',
+    icon: '📺',
+    wall: 'boya_lacivert',
+    floor: 'epoksi_siyah',
+    items: [
+      // stüdyolar (arka): haber masası + ışıklar + kamera
+      it('hb_d1', 'newsdesk', -4.6, -4.4),
+      it('hb_d2', 'newsdesk', 4.6, -4.4),
+      it('hb_c1', 'streamcam', -4.6, -0.9, 4),
+      it('hb_c2', 'streamcam', 4.6, -0.9, 4),
+      it('hb_s1', 'softbox', -7.4, -1.6, 3),
+      it('hb_s2', 'softbox', -1.8, -1.6, 5),
+      it('hb_s3', 'softbox', 1.8, -1.6, 3),
+      it('hb_s4', 'softbox', 7.4, -1.6, 5),
+      it('hb_oa1', 'onair', -4.6, -7),
+      it('hb_oa2', 'onair', 4.6, -7),
+      // haber merkezi (sol ön): masalar + bilgisayarlar
+      it('hb_od1', 'officedesk', -7.0, 2.4),
+      it('hb_od2', 'officedesk', -4.4, 2.4),
+      it('hb_od3', 'officedesk', -7.0, 4.9),
+      it('hb_od4', 'officedesk', -4.4, 4.9),
+      it('hb_fc', 'filecab', -8.6, 6.3, 2),
+      // danışma (sağ ön) + bekleme
+      it('hb_dn', 'glasscounter', 5.6, 3.0),
+      it('hb_sf', 'sofa3', 7.9, 5.4, 6),
+      it('hb_tc', 'tcoffee', 6.4, 5.4, 6),
+      it('hb_wc', 'watercooler', 8.5, 1.6, 6),
+      it('hb_pl1', 'plantb', -2.2, 6.4),
+      it('hb_pl2', 'plantb', 2.2, 6.4),
+      it('hb_pl3', 'plantb', 8.4, -1.0),
+      it('hb_pl4', 'plantb', -8.4, -1.0),
+      it('hb_clk', 'clock', 0, -7),
+      it('hb_rug', 'rugplainl', 0, 3.2),
+    ],
+    stations: {},
+    npcs: [
+      { id: 'npc_hb_dn', name: 'Danışma · Spiker Selin', x: 5.6, z: 2.2, yaw: Math.PI, av: { gender: 'kadin', build: 'zayif', skin: '#e0ac69', hairStyle: 'ponytail', hairColor: '#2b1a10', clothing: 'suit', clothColor: '#1d2a4a', neckAcc: 'none', pantsColor: '#1d2a4a' }, lines: ['Neon Haber Ajansı\'na hoş geldin!', 'Stüdyolar arkada, mikrofon hazır.', 'Röportajın Sixtagram\'da yayınlanır.', 'Kameraya gülümse!'] },
+      { id: 'npc_hb_muh', name: 'Muhabir Kaan', x: -5.7, z: 3.6, av: { gender: 'erkek', build: 'standart', skin: '#d9a066', hairStyle: 'short', hairColor: '#171310', faceAcc: 'glasses', clothing: 'jacket', clothColor: '#3a4a5e', neckAcc: 'tie', pantsColor: '#22262f' }, lines: ['Son dakika! Şehirde yine bir şeyler oluyor.', 'Kaynağım sağlam, merak etme.', 'Manşet hazır!'] },
+    ],
+  },
+  // v228 — TEKNOLOJİ ÜSSÜ salonu (kulenin dibi): sergi kaideleri ve dolaplar world/venues.js'te çizilir
+  tekno: {
+    name: 'Teknoloji Üssü',
+    icon: '🚀',
+    wall: 'boya_lacivert',
+    floor: 'epoksi_siyah',
+    items: [
+      it('tk_ck', 'checkout', 5.6, 4.2, 4),
+      it('tk_pl1', 'plantb', -8.4, 6.3),
+      it('tk_pl2', 'plantb', 8.4, 6.3),
+      it('tk_ar1', 'armchair', -5.6, 4.6, 2),
+      it('tk_ar2', 'armchair', -3.6, 4.6, 6),
+      it('tk_tc', 'tround', -4.6, 4.6),
+    ],
+    stations: {},
+    npcs: [
+      { id: 'npc_tekno', name: 'Teknisyen Nova', x: 5.6, z: 5.1, yaw: Math.PI, av: { gender: 'kadin', build: 'zayif', skin: '#f1c27d', hairStyle: 'bun', hairColor: '#e9e4f5', faceAcc: 'glasses', clothing: 'jumpsuit', clothColor: '#1a2a3a', neckAcc: 'none', pantsColor: '#1a2a3a' }, lines: ['Teknoloji Üssü\'ne hoş geldin!', 'Uçan kaykay da jetpack de bir kez alınır, hep senin.', 'Buradan bütün şehir görünüyor.', 'Jetpack\'in yakıtı yerde kendiliğinden dolar.'] },
+    ],
+  },
   hastane: {
     name: 'Neon Şehir Hastanesi',
     icon: '🏥',
@@ -591,12 +653,12 @@ export const NEW_VENUES = {
       it('hs_res', 'glasscounter', -5.4, 4.2),
       it('hs_w1', 'waitseats', 5.0, 5.0, 4),
       it('hs_w2', 'waitseats', 5.0, 2.8, 4),
-      it('hs_wc', 'watercooler', 8.3, 0.4, 6),
+      it('hs_wc', 'watercooler', -8.3, -0.8, 2), // v228: sağ duvarda merdiven var
       it('hs_ex', 'extinguisher', -9, 1.2, 2),
-      it('hs_clk', 'clock', 9, -1.6, 6),
+      it('hs_clk', 'clock', 9, 5.4, 6),
       it('hs_pl1', 'plantb', -8.3, 6.3),
       it('hs_pl2', 'plantb', 8.3, 6.3),
-      it('hs_tv', 'tvwall', 9, 4.0, 6),
+      it('hs_tv', 'tvwall', -9, -2.9, 2),
     ],
     stations: { hs_b0: [{ act: 'heal', label: '🏥 Tedavi ol' }], hs_res: [{ act: 'kayit', label: '📋 Hasta kaydı' }] },
     npcs: [
@@ -671,7 +733,6 @@ export const BELEDIYE_HALL = {
     // giriş: özel kalem + danışma + bekleme (v221: yeni)
     it('bl_od', 'officedesk', -4.6, 6.4),
     it('bl_fc2', 'filecab', -6.4, 8.9, 4),
-    it('bl_dn', 'glasscounter', 5.4, 5.6),
     it('bl_ws1', 'waitseats', 11.6, 6.4, 6),
     it('bl_ws2', 'waitseats', 11.6, 3.4, 6),
     it('bl_wc', 'watercooler', 12.3, 8.7, 6),
@@ -685,8 +746,6 @@ export const BELEDIYE_HALL = {
     it('bl_pl4', 'plantb', -12.3, -2.4),
     it('bl_pl5', 'plantb', 12.3, 1.8),
   ],
-  npcs: [
-    { id: 'npc_bl_sekreter', name: 'Danışma · Sekreter Ayşe', x: 5.4, z: 4.7, yaw: 0, av: AV.sekreter, lines: ['Hoş geldiniz, Neon Şehir Belediyesi.', 'Başkanlık makamı ileride.', 'Çaycımız Hasan Abi, bir çay söyleyin.', 'İyi günler.'] },
-  ],
+  npcs: [], // v228: danışma (Sekreter Ayşe + cam banko) kaldırıldı
   bots: (BV.bots || []).map((b) => (b.i === 'bl_bot_cay' ? { ...b, x: -8.6, z: 7.6 } : b)),
 };

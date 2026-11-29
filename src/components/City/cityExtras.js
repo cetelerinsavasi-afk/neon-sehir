@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { ballTex, HOOP_X } from './world/aktivite.js';
 import { pistClinic_ } from './world/pist.js';
 import { PIST_SPOTS } from './world/pistPlan.js';
+import { HS_FL, HS_UP_BLOCKS } from './world/venues.js'; // v228: hastanenin 2. katı
 
 export const SKATE = { price: 5000, rentPerMin: 100, slotMs: 60_000 }; // functions/stable.js › SKATE ile aynı
 
@@ -268,7 +269,7 @@ export function shotGadget(scene, f, p, floorY) {
 }
 
 export function installExtras(ctx) {
-  const { container, scene, camera, self, me, W, keys, sound, camRay, ring, blockers, camPos, groundY, standY, blockedAt, canStand, freeNear } = ctx;
+  const { container, scene, camera, self, me, W, keys, sound, camRay, ring, blockers, camPos, groundY, standY, blockedAt, canStand, freeNear, obstTop } = ctx;
   const KEYH = [];
   const T = THREE,
     CT = container,
@@ -305,14 +306,18 @@ export function installExtras(ctx) {
         hh = (g.height * s.y) / 2;
       // v225: büyük binalar da (eskiden 2200 m² üstü sayılmıyordu → bazı çatılarda durulmuyordu)
       if (hw < 1.2 || hd < 1.2 || hh < 0.9 || hw * hd * 4 > 40000) return;
-      const y0 = p.y - hh,
-        top = p.y + hh + 0.5;
+      const y0 = p.y - hh;
       let gy = 0;
       try {
         gy = groundY(p.x, p.z);
       } catch {}
-      if (y0 > gy + 1.5) return;
-      L.push({ cx: p.x, cz: p.z, c: Math.cos(eu.y), s: Math.sin(eu.y), hw, hd, y0, top, bt: p.y + hh, R: hw + hd, g: o.parent || null });
+      // v228: zemin katında dükkân oyuğu olan binalarda oyuğun üstündeki kütle 3–3,4 m'den başlar
+      // (eskiden sayılmıyordu → çatının ön şeridinde durulmuyor, kenardan dükkânın içine düşülüyordu)
+      // v228: roofOk → binanın üst kütlesi / helikopter pisti gibi havada başlayan ama üstünde durulan kutu
+      if (y0 > gy + 4.2 && !o.userData.roofOk) return;
+      // v228: roofAdd → kutu üstünden gerçek yüzeye fark (varsayılan +0,5: kule korkuluğu); pist gibi düz yüzeyde 0
+      const ra = Number.isFinite(o.userData.roofAdd) ? o.userData.roofAdd : 0.5;
+      L.push({ cx: p.x, cz: p.z, c: Math.cos(eu.y), s: Math.sin(eu.y), hw, hd, y0, top: p.y + hh + ra, bt: p.y + hh, R: hw + hd, g: o.parent || null });
     });
     RO = L;
     return RO;
@@ -376,6 +381,32 @@ export function installExtras(ctx) {
       by = y;
     }
     return b ? { ...b, top: by } : null;
+  };
+  // v228: çatının (x, z)'deki gerçek yüzeyi — nokta kutunun biraz dışındaysa kutunun içine çekilip ölçülür
+  const surfAt = (r, x, z) => {
+    const dx = x - r.cx,
+      dz = z - r.cz;
+    let lx = dx * r.c - dz * r.s,
+      lz = dx * r.s + dz * r.c;
+    const mx = Math.max(0, r.hw - 0.05),
+      mz = Math.max(0, r.hd - 0.05);
+    if (Math.abs(lx) > mx || Math.abs(lz) > mz) {
+      lx = CL(lx, -mx, mx);
+      lz = CL(lz, -mz, mz);
+      x = r.cx + lx * r.c + lz * r.s;
+      z = r.cz - lx * r.s + lz * r.c;
+    }
+    return roofY(r, x, z);
+  };
+  // v228: (x, z)'de y'deki ayağın önünde DUVAR var mı — kutunun üstü değil, görünen yüzey (görünmez duvar olmasın:
+  // engel kutusu görünen binadan yüksek olan mekânlar — ör. taksi durağı — ve çatı katı / korkuluk içleri)
+  const wallHit = (x, z, m, y, step = 0.9) => {
+    for (const r of roofs()) {
+      if (Math.abs(x - r.cx) > r.R + m || Math.abs(z - r.cz) > r.R + m || !inR(r, x, z, -m)) continue;
+      if (r.y0 >= y + 1.5) continue;
+      if (surfAt(r, x, z) > y + step) return !0;
+    }
+    return !1;
   };
   const roofHit = (x, z, m) => {
     let b = null;
@@ -487,13 +518,58 @@ export function installExtras(ctx) {
     if (y > 2.6 && y < 7.5 && sIn(a, b)) return !sBlk(a, b);
     return null;
   };
+  // v228 — HASTANE 2. KATI (spor salonuyla aynı düzen: merdiven sağ duvarda, kat 4,4 m)
+  let HV = null;
+  const hsL = (x, z) => {
+    if (HV === null) {
+      HV = W.venues.find((v) => v.type === `hastane` && v.lot) || !1;
+      if (HV) {
+        HV.root.updateMatrixWorld(!0);
+        const p = HV.root.getWorldPosition(new V());
+        HV.__k = { x: p.x, z: p.z, c: Math.cos(HV.root.rotation.y), s: Math.sin(HV.root.rotation.y) };
+      }
+    }
+    if (!HV) return null;
+    const k = HV.__k,
+      dx = x - k.x,
+      dz = z - k.z;
+    if (dx * dx + dz * dz > 260) return null;
+    return [dx * k.c - dz * k.s, dx * k.s + dz * k.c];
+  };
+  const hRamp = (b) => 0.16 + CL((b + 6.9) / 5.7, 0, 1) * (HS_FL - 0.16),
+    hBlk = (a, b) =>
+      !(a >= -8.7 && a <= 8.7 && b >= -11.9 && b <= 1.45) ||
+      (a > 7.45 && a < 7.7 && b > -6.95 && b < -1.25) ||
+      HS_UP_BLOCKS.some((q) => a > q[0] - 0.25 && a < q[1] + 0.25 && b > q[2] - 0.25 && b < q[3] + 0.25);
+  const hsG = (x, z, y) => {
+    const L = hsL(x, z);
+    if (!L || !sIn(L[0], L[1])) return null;
+    if (sSt(L[0], L[1])) {
+      const h = hRamp(L[1]);
+      return Math.abs(h - y) < 1.2 ? h : null;
+    }
+    return y > 2.6 && y < 7.5 ? HS_FL : null;
+  };
+  const hsW = (x, z, y) => {
+    const L = hsL(x, z);
+    if (!L) return null;
+    const a = L[0],
+      b = L[1];
+    if (sSt(a, b)) return Math.abs(hRamp(b) - y) < 0.8;
+    if (y > 2.6 && y < 7.5 && sIn(a, b)) return !hBlk(a, b);
+    return null;
+  };
   const zG = (x, z, y) => {
       const v = stG(x, z, y);
-      return v != null ? v : spG(x, z, y);
+      if (v != null) return v;
+      const q = spG(x, z, y);
+      return q != null ? q : hsG(x, z, y);
     },
     zW = (x, z, y) => {
       const v = stW(x, z, y);
-      return v != null ? v : spW(x, z, y);
+      if (v != null) return v;
+      const q = spW(x, z, y);
+      return q != null ? q : hsW(x, z, y);
     };
   /* ---------- roof walking / falling ---------- */
   const RF = { roof: null, fall: null, down: null, px: self.x, pz: self.z, vx: 0, vz: 0 };
@@ -510,7 +586,7 @@ export function installExtras(ctx) {
     const v = zG(x, z, y);
     if (v != null) return v;
     if (RF.roof && !HX.on) {
-      const r = roofAt(x, z, y + 0.9, 0.12);
+      const r = roofAt(x, z, y + 0.9, 0); // v228: kenar payı yok (0,12 m'lik şeritte düş-in döngüsü oluyordu)
       if (r && Math.abs(r.top - y) < 1) return r.top;
     }
     return null;
@@ -518,10 +594,7 @@ export function installExtras(ctx) {
   const NX_w = (x, z, y) => {
     const v = zW(x, z, y);
     if (v != null) return v;
-    if (RF.roof) {
-      const h = roofHit(x, z, 0.22);
-      return !(h && h.top > y + 0.9 && h.y0 < y + 1.5);
-    }
+    if (RF.roof) return !wallHit(x, z, 0.22, y); // v228: görünen yüzeye göre (görünmez duvar yok)
     return null;
   };
   const startFall = (vy = 0, crash = !1) => {
@@ -545,7 +618,7 @@ export function installExtras(ctx) {
     RF.px = self.x;
     RF.pz = self.z;
     if (RF.roof) {
-      const r = roofAt(self.x, self.z, me.y + 0.9, 0.12);
+      const r = roofAt(self.x, self.z, me.y + 0.9, 0); // v228: durma payı (0) ⊃ iniş payı (0,05) → düş-in döngüsü yok
       if (r && Math.abs(r.top - me.y) < 1) {
         RF.roof = r;
         me.y += (r.top - me.y) * Math.min(1, dt * 14);
@@ -2094,6 +2167,10 @@ export function installExtras(ctx) {
     FBB = { x0: -109.75, x1: -91.25, z0: 72.95, z1: 87.05 };
   const BB = { x: -80, z: 80, y: 0.32, vx: 0, vy: 0, vz: 0, r: 0.19, m: mkBall(ballTex(`b`), 0.19), held: !1, fly: null, home: [-80, 80], cd: 0 },
     BBB = { x0: -88.55, x1: -71.45, z0: 72.45, z1: 87.55 };
+  // v228: toplar ilk anda sahalarında dursun — eskiden oyuncu parka yaklaşana kadar dünyanın merkezinde
+  // (Cumhuriyet Bulvarı, spor salonunun yanı, yolun ortası) duruyordu
+  FB.m.position.set(FB.x, FB.y, FB.z);
+  BB.m.position.set(BB.x, BB.y, BB.z);
   const ballPhys = (b, B, dt, goal) => {
     b.vy -= 9.8 * dt;
     b.x += b.vx * dt;
@@ -2796,6 +2873,13 @@ export function installExtras(ctx) {
       f = r.top;
       roof = r;
     }
+    // v228: alçak engellerin (araba, bank, çit…) üstü de zemin — üstünden geçerken içine gömülmesin, üstüne konulsun
+    if (!roof && obstTop) {
+      try {
+        const ot = obstTop(x, z, 0.2);
+        if (ot < Infinity && ot > f && ot <= y + tol) f = ot;
+      } catch {}
+    }
     // çatı listesinde olmayan bina / yapı: engel kutusunun üstü (jetpack'le üstüne konulur)
     if (!roof && blockedAt(x, z)) {
       try {
@@ -2854,8 +2938,8 @@ export function installExtras(ctx) {
     return !0;
   };
   const gxOn = (kind) => {
-    if (!ctx.admin?.()) {
-      toast(`🔒 Bu araç şimdilik sadece adminde`);
+    if (!(ctx.gadgetOwned ? ctx.gadgetOwned(kind) : ctx.admin?.())) {
+      toast(`🚀 Teknoloji Üssü'nden alınır`); // v228: isimsiz dağın tepesindeki kule
       return !1;
     }
     if (GX.on && GX.kind === kind) return gxOff(), !0; // tekrar seçince çıkar
@@ -2894,6 +2978,36 @@ export function installExtras(ctx) {
     if (Math.abs(WR(self.camYaw - (GX.lcy ?? self.camYaw))) > 1e-4) GX.ot = NOW();
     if (moving && NOW() - (GX.ot || 0) > 1800) self.camYaw += WR(yaw + Math.PI - self.camYaw) * Math.min(1, dt * 2.2);
     GX.lcy = self.camYaw;
+  };
+  // v228 — jetpack / uçan kaykay çarpışması: yükseklik bilen. feet: ayağın (kaykayın altının) yüksekliği.
+  // Engel ancak üstü ayağın step kadar üstündeyse durdurur (arabanın, bankın, çitin üstünden atlanır;
+  // binanın / mekânın görünen çatısında gezilir). Boyu bilinmeyen engel yerden 10 m'ye kadar duvar.
+  const gxFree = (x, z, feet, step = 0.35) => {
+    const zw = zW(x, z, feet);
+    if (zw != null) return zw;
+    let over = !1;
+    for (const r of roofs()) {
+      if (Math.abs(x - r.cx) > r.R + 0.3 || Math.abs(z - r.cz) > r.R + 0.3 || !inR(r, x, z, -0.25)) continue;
+      if (r.y0 > feet + step) continue; // altından geçilen kütle (dükkân oyuğunun üstü)
+      if (surfAt(r, x, z) > feet + step) return !1;
+      over = !0;
+    }
+    if (over) return !0; // binanın üstündeyiz: ızgaradaki bina hücresi engel değil
+    if (!obstTop) return canStand(x, z);
+    let t = 0;
+    try {
+      t = obstTop(x, z, 0.3);
+    } catch {
+      return canStand(x, z);
+    }
+    if (t === Infinity) {
+      let gy = 0;
+      try {
+        gy = groundY(x, z);
+      } catch {}
+      return feet - gy >= 10;
+    }
+    return t <= feet + step;
   };
   const jetStep = (dt) => {
     dt = Math.min(dt, 0.05);
@@ -2941,25 +3055,9 @@ export function installExtras(ctx) {
     const nx = self.x + GX.vx * dt,
       nz = self.z + GX.vz * dt;
     let ok;
-    if (!GX.air) {
-      if (GX.roof?.pseudo) ok = !0;
-      else if (GX.roof) {
-        const h = roofHit(nx, nz, 0.22);
-        ok = !(h && h.top > me.y + 0.9 && h.y0 < me.y + 1.5);
-      } else ok = canStand(nx, nz);
-    }
-    else {
-      const h = roofHit(nx, nz, 0.3);
-      ok = !(h && h.top > me.y + 0.05 && h.y0 < me.y + 1.7);
-      // boyu bilinmeyen engeller (büyük binalar, ağaçlar…) yerden 10 m'ye kadar engel sayılır
-      if (ok) {
-        let gy = 0;
-        try {
-          gy = groundY(nx, nz);
-        } catch {}
-        if (me.y - gy < 10 && blockedAt(nx, nz) && !roofAt(nx, nz, me.y + 0.05, 0)) ok = !1;
-      }
-    }
+    // v228: yükseklik bilen çarpışma (alçak engellerin üstünden uçulur / çatıda yürünür — görünmez duvar yok)
+    if (!GX.air) ok = GX.roof?.pseudo ? !0 : gxFree(nx, nz, me.y, 0.6);
+    else ok = gxFree(nx, nz, me.y, 0.05);
     if (ok) {
       self.x = nx;
       self.z = nz;
@@ -3049,7 +3147,8 @@ export function installExtras(ctx) {
       dz = Math.cos(GX.yaw),
       nx = self.x + dx * GX.sp * dt,
       nz = self.z + dz * GX.sp * dt;
-    if (canStand(nx, nz)) {
+    // v228: kaykayın altı (GX.y − 0,1) engelin üstündeyse geçer — arabanın / bankın üstünden atlanır
+    if (gxFree(nx, nz, GX.y - 0.1, 0.05)) {
       self.x = nx;
       self.z = nz;
     } else {
@@ -3403,6 +3502,8 @@ export function installExtras(ctx) {
     },
     // v223: fotoğraf karesinde canlı kaykaylar gizlenir (karedeki kaykaylar çekim anından çizilir)
     shotHide: () => [board, parked, ...RSK.values(), jetM, hovM, hovM.userData.glow, ...[...RGX.values()].flatMap((e) => [e.o, e.o.userData.glow].filter(Boolean))],
+    // DEV (önizleme testleri): çatı / engel sorguları
+    ...(import.meta.env?.DEV ? { __dbg: { roofs, roofAt, roofHit, surfAt, wallHit, gxFree, RF, GX, gxOn, roofMeshes } } : {}),
     g: NX_g,
     w: NX_w,
     ys: NX_ys,

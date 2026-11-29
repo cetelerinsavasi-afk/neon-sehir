@@ -27,7 +27,7 @@
 // =============================================================================
 
 import { cafeDevicePrice } from './stream.js';
-import { MENU_PRICES, NET_MINUTE_PRICE, V196_GONE_TEXT, GAME_VENUE_HOUSES, RESTORAN_MENU } from './v196Shared.js';
+import { MENU_PRICES, NET_MINUTE_PRICE, V196_GONE_TEXT, GAME_VENUE_HOUSES, RESTORAN_MENU, GAME_STUDIOS, GAME_STUDIO_BIZ, gameStudioOf } from './v196Shared.js';
 import { HOUSE_TAKEABLES, HOUSE_PRODUCTS } from './houseCatalogData.js';
 import { midnightDayKey } from './businessCatalogData.js';
 import { bizTax } from './tax.js';
@@ -418,7 +418,9 @@ export function createVenue({ db, FieldValue, HttpsError, splitIncomeForDebt, bu
   async function mixStart(tx, { uid, houseId, h, dev, deviceId, p }) {
     const isOwner = h.ownerUid === uid;
     const key = dev.k;
-    if (!isOwner && !activeOfficeKeys(h).includes(key)) fail('failed-precondition', 'mixer-private');
+    const gs = gameStudioOf(h); // v228: oyunun stüdyoları (sabit dakika ücreti, herkese açık)
+    if (gs && key !== gs.key) fail('invalid-argument', 'Cihaz bulunamadı.');
+    if (!gs && !isOwner && !activeOfficeKeys(h).includes(key)) fail('failed-precondition', 'mixer-private');
     if (!isGameHouse(h) && !isOwnHome(h, uid) && !(await txPresence(tx, uid, houseId))) fail('failed-precondition', 'not-present');
     const t = now();
     const occ = await tx.get(db.collection('netSessions').where('houseId', '==', houseId).where('deviceId', '==', deviceId));
@@ -431,9 +433,15 @@ export function createVenue({ db, FieldValue, HttpsError, splitIncomeForDebt, bu
     let charged = 0;
     // v135: cihaz değişince (mikser → haber masası) kalan kredi yeni cihazın fiyatıyla sayılmaz
     if (sess?.deviceKey && sess.deviceKey !== key) creditUntilMs = Math.min(creditUntilMs, t);
-    const price = isOwner ? 0 : officeMinuteOf(h, key);
+    const price = gs ? gs.price : isOwner ? 0 : officeMinuteOf(h, key);
     if (creditUntilMs <= t) {
-      if (!isOwner) {
+      if (gs) {
+        // v228: oyunun stüdyosu — altın oyundan çıkar (sahip / hisse / günlük sınır yok)
+        if (Number(p.expect) !== price) fail('aborted', `price-changed:${price}`);
+        if (Number(us.data()?.gold || 0) < price) fail('failed-precondition', 'gold');
+        tx.update(userRef(uid), { gold: FieldValue.increment(-price), goldTag: goldTag(MINUTE_TAG[key] || 'studyo') });
+        charged = price;
+      } else if (!isOwner) {
         if (Number(p.expect) !== price) fail('aborted', `price-changed:${price}`);
         if (Number(us.data()?.gold || 0) < price) fail('failed-precondition', 'gold');
         const c = await office.chargeMinuteTx(tx, { houseId, h, uid, us, os, price, t, tag: MINUTE_TAG[key] });
@@ -513,9 +521,19 @@ export function createVenue({ db, FieldValue, HttpsError, splitIncomeForDebt, bu
         const key = sess.deviceKey || 'mixer';
         let creditUntilMs = Number(sess.creditUntilMs || 0);
         let charged = 0;
-        const price = isOwner ? 0 : officeMinuteOf(h, key);
+        const gs = gameStudioOf(h); // v228
+        const price = gs ? gs.price : isOwner ? 0 : officeMinuteOf(h, key);
         if (creditUntilMs - t <= 3000) {
-          if (!isOwner) {
+          if (gs) {
+            const us = await tx.get(userRef(uid));
+            if (Number(us.data()?.gold || 0) < price) {
+              tx.update(ref, { deviceId: null, lastSeenMs: t, updatedAtMs: t });
+              result = { ok: true, stopped: 'gold', creditUntilMs };
+              return;
+            }
+            tx.update(userRef(uid), { gold: FieldValue.increment(-price), goldTag: goldTag(MINUTE_TAG[key] || 'studyo') });
+            charged = price;
+          } else if (!isOwner) {
             const [us, os] = await Promise.all([tx.get(userRef(uid)), ownerGet(tx, h.ownerUid)]);
             const stop = (why) => {
               tx.update(ref, { deviceId: null, lastSeenMs: t, updatedAtMs: t });
@@ -595,9 +613,11 @@ export function createVenue({ db, FieldValue, HttpsError, splitIncomeForDebt, bu
   }
 
   // v196 — oyunun cafe / bar / internet kafe belgeleri (yoksa kurulur; varsa 1 okuma)
-  async function venueEnsureGame() {
+  // v228: studios → sadece stüdyo belgeleri (istemci ilk stüdyo kullanımında "bulunamadı" alırsa çağırır;
+  // cafe / bar girişindeki eski çağrı fazladan okuma yapmasın)
+  async function venueEnsureGame(studios = false) {
     const out = {};
-    for (const [type, g] of Object.entries(GAME_VENUE_HOUSES)) {
+    for (const [type, g] of Object.entries(studios ? {} : GAME_VENUE_HOUSES)) {
       const ref = houseRef(g.id);
       const s = await ref.get();
       if (!s.exists) {
@@ -607,8 +627,19 @@ export function createVenue({ db, FieldValue, HttpsError, splitIncomeForDebt, bu
       }
       out[type] = g.id;
     }
+    // v228 — oyunun stüdyoları (haber ajansı · resim atölyesi · müzik stüdyosu)
+    for (const [studio, g] of Object.entries(studios ? GAME_STUDIOS : {})) {
+      const ref = houseRef(g.id);
+      const s = await ref.get();
+      if (!s.exists) {
+        await ref.set({ ownerUid: '__game__', ownerName: 'Neon Şehir', ownerAvatar: null, name: g.name, privacy: 'public', items: g.items, biz: { type: GAME_STUDIO_BIZ, openedAtMs: now() }, bizType: GAME_STUDIO_BIZ, bizGame: true, studio, createdAtMs: now() });
+      } else if (JSON.stringify(s.data().items || []) !== JSON.stringify(g.items) || s.data().studio !== studio) {
+        await ref.update({ items: g.items, studio, name: g.name });
+      }
+      out[studio] = g.id;
+    }
     return { ok: true, houses: out };
   }
-  const ops = { cafeCalm, menuPrices, menuBuy, restoranBuy, netPrice, netStart, netTick, netLeave, waiterJoin, waiterQuit, orderDeliver, orderSweep, venueEnsureGame: () => venueEnsureGame() };
+  const ops = { cafeCalm, menuPrices, menuBuy, restoranBuy, netPrice, netStart, netTick, netLeave, waiterJoin, waiterQuit, orderDeliver, orderSweep, venueEnsureGame: (uid, p) => venueEnsureGame(Boolean(p?.studios)) };
   return { ops, cleanup, venueEnsureGame };
 }

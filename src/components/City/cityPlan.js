@@ -57,6 +57,7 @@ const T = {
   aktivite: { build: buildAktivite, region: 'aktivite', name: 'Aktivite Parkı', icon: '🏀' },
   restoran: { build: () => ({}), region: 'restoran', name: 'La Marea Restoran', icon: '🍽️' }, // bina: world/venues.js (girilir)
   otopark2: { build: buildOtoparkLot, region: 'otopark', name: 'Açık Otopark', icon: '🅿️' },
+  haber: { build: () => ({}), region: 'haber', name: 'Neon Haber Ajansı', icon: '📺' }, // v228 — bina: world/venues.js (girilir)
 };
 // v219: sanayi tipleri — kaldırım lambası/ağaç dizilmez (kendi çevre düzenleri var)
 const NO_SIDEWALK = new Set(['motor', 'modifiye', 'fabrika', 'galeri', 'tamir', 'konteyner', 'bos']);

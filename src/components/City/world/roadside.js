@@ -11,7 +11,7 @@ import { ROAD_HALF, frameAt } from './route.js';
 import { geo, fromPad, toPad, BR_HALF, STABLES } from './roadsideGeo.js';
 import { paintBay } from '../jobBuildings.js';
 import { DEPOTS } from '../../../../functions/cityJobsData.js';
-import { buildBenzinlikVenue, buildHqVenue, HQ_SLOTS, ROOM as VROOM_RS, stripVenueInt } from './venues.js';
+import { buildBenzinlikVenue, buildHqVenue, HQ_SLOTS, ROOM as VROOM_RS, stripVenueInt, buildTeknoVenue } from './venues.js';
 import { buildPistPad, buildPistGirisPad } from './pist.js'; // v219: Neon Şehir Pisti
 
 const PI = Math.PI;
@@ -1061,6 +1061,40 @@ B.golseyir = (kit, p, ctx) => {
 };
 
 // --- NEON ELMAS MADENİ: kaya tepesine açılan ocak, raylar + vagonlar, konveyör, işleme tesisi ------
+// v228 — TEKNOLOJİ ÜSSÜ (dağın tepesi): beton tepe, kenarda korkuluk + ışıklar, kule salonu (girilir), helikopter pisti
+B.tekno = (kit, p, ctx) => {
+  const Y = 0.05;
+  padGround(kit, p, p.x0, p.x1, p.z0, p.z1, 'beton', 0);
+  // kenar korkuluğu (girişte boşluk) + ışık babaları
+  const railM = M('#c9d1db', 0.35, 0.8);
+  const glow = glowMat('#19e8ff', 2.2);
+  for (const [x0, x1, z] of [[p.x0, p.x1, p.z0], [p.x0, -4, p.z1], [4, p.x1, p.z1]]) {
+    kit.box(x1 - x0, 0.06, 0.06, railM, (x0 + x1) / 2, Y + 1.0, z, { cast: false });
+    for (let x = x0; x <= x1 + 0.01; x += 3) kit.box(0.08, 1.0, 0.08, railM, x, Y, z, { cast: false });
+    kit.solid((x0 + x1) / 2, z, (x1 - x0) / 2, 0.15);
+  }
+  for (const x of [p.x0, p.x1]) {
+    kit.box(0.06, 0.06, p.z1 - p.z0, railM, x, Y + 1.0, 0, { cast: false });
+    for (let z = p.z0; z <= p.z1 + 0.01; z += 3) kit.box(0.08, 1.0, 0.08, railM, x, Y, z, { cast: false });
+    kit.solid(x, 0, 0.15, (p.z1 - p.z0) / 2);
+  }
+  for (let x = p.x0 + 4; x < p.x1; x += 8) for (const z of [p.z0 + 1.2, p.z1 - 1.2]) kit.box(0.25, 0.5, 0.25, glow, x, Y, z, { cast: false });
+  // kule salonu: kapısı güneye (yerel +z), arkası kuzeyde
+  const vlot = { w: 24, d: 22 };
+  const v = buildTeknoVenue(vlot);
+  v.rebuild = () => buildTeknoVenue(vlot);
+  v.root.position.set(0, Y, -2);
+  kit.group.add(v.root);
+  v.padRy = 0;
+  ctx.venues.push(v);
+  // salonun önünde helikopter pisti (yaya alanı) + yönlendirme tabelası
+  kit.box(10, 0.12, 10, M('#2a2d33', 0.8), 0, Y, p.z1 - 7, { cast: false });
+  kit.item('helipad', 0, p.z1 - 7, 0, 0, { y: Y + 0.12, scale: 1.8, solid: false });
+  kit.sign('tekno_pist', 'TEKNOLOJİ ÜSSÜ · 🚀', 0.6, -9, Y + 2.6, p.z1 - 1.5, 0, { color: '#e9fdff', bg: '#05080c', border: '#19e8ff', font: '900 100px Arial, sans-serif', light: false, opaque: true });
+  kit.box(0.14, 2.4, 0.14, railM, -9, Y, p.z1 - 1.55);
+  kit.light(0, 6, p.z1 - 6, '#9ff3ff', 8, 18);
+  return [];
+};
 B.maden = (kit, p, ctx) => {
   const Y = 0.05;
   const gm = ruinGravelMat();

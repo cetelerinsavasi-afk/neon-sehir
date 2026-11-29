@@ -12,6 +12,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import CarImg from '../VehicleCard/CarImg'; // v150: araç görseli = 3D model
 import SkateImg from '../VehicleCard/SkateImg'; // v223: kaykay kart görseli
+import GameStudios, { studioLabel } from './GameStudios'; // v228: haber ajansı · resim atölyesi · müzik stüdyosu
 import GadgetImg from '../VehicleCard/GadgetImg'; // v225: jetpack / uçan kaykay kart görseli
 import { isAdminUid } from '../../config/admin'; // v225: admin araçları
 import { useAuth } from '../../contexts/AuthContext';
@@ -31,7 +32,7 @@ import { FUEL_PRICE, GAS_MARKET_MENU } from '../../../functions/gasStation.js';
 import { GAS_STATION, FAR_DEPOT, LIMAN_BAY, OTOGARS, DEPOTS } from '../../../functions/cityJobsData.js';
 import { FLEET, countsAsOwned } from '../../../functions/fleet.js'; // v177 ticari araçlar
 import { vehicleLifeCap, VEHICLE_WEAPON_MAX_REPAIRS } from '../../../functions/itemRules.js'; // v195
-import { ANIMALS, animalPrice, BIKE_RENT, SKATE, skateUntilOf } from '../../../functions/stable.js'; // v177 at / deve / bisiklet · v219 kaykay
+import { ANIMALS, animalPrice, BIKE_RENT, SKATE, skateUntilOf, GADGETS } from '../../../functions/stable.js'; // v177 at / deve / bisiklet · v219 kaykay
 import { BIKE_SHOP } from './cityLayout.js';
 import { stableAt } from './world/roadsideGeo.js';
 import { createJobRunner, navRoute } from './cityJobs.js';
@@ -141,10 +142,11 @@ const VENUE_UI = {
   camii: { game: 'camii' },
   karakol: { game: 'karakol' },
   belediye: { game: 'belediye' },
+  tekno: { tekno: true, label: '🚀 Teknoloji Mağazası' }, // v228: dağın tepesindeki kule
 };
 // v157.4: Mekanlar › Ziyaret anahtarı → şehirdeki mekân (lot türü)
 const VISIT_LOT = { banka: 'banka', karakol: 'karakol', mosque: 'camii', casino: 'casino', dealership: 'galeri', weaponShop: 'silah', tuningGarage: 'modifiye', belediye: 'belediye', park: 'park' };
-const VENUE_TITLE = { restoran: '🍽️ La Marea', bar: '🍸 Bar', cafe: '☕ Cafe', netkafe: '🖥️ İnternet Kafe', spor: '🏋️ Spor Salonu', galeri: '🚗 Araba Galerisi', motogaleri: '🏍️ Motor Galerisi', tamirci: '🔧 Oto Tamirci', silah: '🔫 Silah Mağazası', modifiye: '🔧 Modifiye Garajı', casino: '🎰 Casino', liman: '⚓ Liman & Depo', fabrika: '🏭 Fabrika', ev: '🏠 Ev', banka: '🏦 Banka', camii: '🕌 Camii', karakol: '🚓 Karakol', belediye: '🏛️ Belediye', hastane: '🏥 Hastane', benzinlik: '⛽ Benzinlik Market', otogar: '🚌 Otogar', otogar_kk: '🚌 Kervankent Otogarı', taksi_duragi: '🚕 Taksi Durağı', ofis: '🏢 Ofisler' };
+const VENUE_TITLE = { haber: '📺 Neon Haber Ajansı', tekno: '🚀 Teknoloji Üssü', restoran: '🍽️ La Marea', bar: '🍸 Bar', cafe: '☕ Cafe', netkafe: '🖥️ İnternet Kafe', spor: '🏋️ Spor Salonu', galeri: '🚗 Araba Galerisi', motogaleri: '🏍️ Motor Galerisi', tamirci: '🔧 Oto Tamirci', silah: '🔫 Silah Mağazası', modifiye: '🔧 Modifiye Garajı', casino: '🎰 Casino', liman: '⚓ Liman & Depo', fabrika: '🏭 Fabrika', ev: '🏠 Ev', banka: '🏦 Banka', camii: '🕌 Camii', karakol: '🚓 Karakol', belediye: '🏛️ Belediye', hastane: '🏥 Hastane', benzinlik: '⛽ Benzinlik Market', otogar: '🚌 Otogar', otogar_kk: '🚌 Kervankent Otogarı', taksi_duragi: '🚕 Taksi Durağı', ofis: '🏢 Ofisler' };
 const VENDOR_BY_VENUE = Object.fromEntries(Object.entries(VENDORS).filter(([, v]) => v.venue).map(([id, v]) => [v.venue, { id, ...v }]));
 const BUFE_MENU = [
   { id: 'sosisli', price: 200 },
@@ -370,7 +372,52 @@ function Speedo({ kmh, gear, ratio }) {
 }
 
 // "Arabalarım" — sadece açılınca okunur (Firestore okuması yalnız burada)
-function GarageSheet({ onPick, onClose, onGallery, favId: favId0 = null, flash, skate = null, onSkate, admin = false, onGadget }) {
+// v228 — TEKNOLOJİ ÜSSÜ mağazası: uçan kaykay (99) ve jetpack (199) — zümrütle, bir kez alınır, süresiz
+function TeknoSheet({ emerald, owned = {}, onClose, onBought }) {
+  const [busy, setBusy] = useState(null);
+  const [err, setErr] = useState('');
+  const [mine, setMine] = useState(() => ({ ...owned }));
+  const buy = async (kind) => {
+    if (busy) return;
+    setBusy(kind);
+    setErr('');
+    try {
+      await shopAction({ op: 'gadgetBuy', kind, expect: GADGETS[kind].price });
+      setMine((m) => ({ ...m, [kind]: Date.now() }));
+      onBought?.(kind);
+    } catch (e) {
+      setErr(e?.message || 'Olmadı, tekrar dene.');
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Sheet title="🚀 Teknoloji Üssü" onClose={onClose} closeLabel="Kapat">
+      <p className="vg-empty">💎 {emerald.toLocaleString('tr-TR')} zümrüt</p>
+      <div className="cs-garage">
+        {['hover', 'jet'].map((k) => {
+          const g = GADGETS[k];
+          const have = Boolean(mine?.[k]);
+          return (
+            <div key={k} className="cs-car-wrap">
+              <button className="cs-car" disabled={have || Boolean(busy) || emerald < g.price} onClick={() => buy(k)}>
+                <GadgetImg kind={k} />
+                <b>{g.label}</b>
+                <span>{have ? '✅ Senin' : busy === k ? '…' : `💎 ${g.price}`}</span>
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {err && <p className="ho-err">{err}</p>}
+    </Sheet>
+  );
+}
+
+function GarageSheet({ onPick, onClose, onGallery, favId: favId0 = null, flash, skate = null, onSkate, admin = false, onGadget, gadgets: gOwn = {} }) {
+  // v228: jetpack / uçan kaykay — teknoloji üssünden alındıysa (admin hepsini görür)
+  const gList = ['hover', 'jet'].filter((k) => admin || gOwn?.[k]);
+  const anyG = gList.length > 0;
   const { vehicles, loading } = useVehicles();
   // v197: favori araç (❤️, kartın sağ üstünde) — evinin garajında durur, garajdan binilir. Tek araç; tekrar dokununca kalkar.
   const [favLocal, setFavLocal] = useState(undefined);
@@ -398,10 +445,10 @@ function GarageSheet({ onPick, onClose, onGallery, favId: favId0 = null, flash, 
   // açılışta: Araba sekmesi boşsa aracı olan ilk sekme
   const autoTab = useRef(false);
   useEffect(() => {
-    if (loading || autoTab.current || (!all.length && !skate && !admin)) return; // v223: sadece kaykay varsa Motor sekmesi açılır
+    if (loading || autoTab.current || (!all.length && !skate && !anyG)) return; // v223: sadece kaykay varsa Motor sekmesi açılır
     autoTab.current = true;
     if (!usable.length) {
-      const k = ['araba', 'ticari', 'motor'].find((x) => all.some((v) => vehicleKindOfId(v.catalogId) === x) || (x === 'motor' && (skate || admin)));
+      const k = ['araba', 'ticari', 'motor'].find((x) => all.some((v) => vehicleKindOfId(v.catalogId) === x) || (x === 'motor' && (skate || anyG)));
       if (k) setTab(k);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -410,8 +457,8 @@ function GarageSheet({ onPick, onClose, onGallery, favId: favId0 = null, flash, 
     <Sheet title="🚗 Arabalarım" onClose={onClose} closeLabel="Kapat">
       <VehicleKindTabs value={tab} onChange={setTab} />
       {loading && <div className="cs-garage-empty">…</div>}
-      {!loading && (all.length > 0 || skate || admin) && usable.length === 0 && !(tab === 'motor' && (skate || admin)) && <p className="vg-empty">Bu sekmede aracın yok.</p>}
-      {!loading && all.length === 0 && !skate && !admin && (
+      {!loading && (all.length > 0 || skate || anyG) && usable.length === 0 && !(tab === 'motor' && (skate || anyG)) && <p className="vg-empty">Bu sekmede aracın yok.</p>}
+      {!loading && all.length === 0 && !skate && !anyG && (
         <div className="cs-garage-empty">
           <span>🚗</span>
           <button className="v3-btn primary" onClick={onGallery}>Araba Galerisi</button>
@@ -420,24 +467,16 @@ function GarageSheet({ onPick, onClose, onGallery, favId: favId0 = null, flash, 
       <div className="cs-garage">
         {/* v221: kaykay motorların arasında — getirince yanına konur, yanına gidip binilir */}
         {/* v225: admin araçları — sadece adminde görünür (ileride mağazaya eklenecek) */}
-        {tab === 'motor' && admin && (
-          <>
-            <div className="cs-car-wrap">
-              <button className="cs-car" onClick={() => onGadget?.('jet')}>
-                <GadgetImg kind="jet" />
-                <b>Jetpack</b>
-                <span>🔒 Admin</span>
+        {tab === 'motor' &&
+          gList.map((k) => (
+            <div key={k} className="cs-car-wrap">
+              <button className="cs-car" onClick={() => onGadget?.(k)}>
+                <GadgetImg kind={k} />
+                <b>{GADGETS[k].label}</b>
+                <span>{gOwn?.[k] ? '✅ Senin' : '🔒 Admin'}</span>
               </button>
             </div>
-            <div className="cs-car-wrap">
-              <button className="cs-car" onClick={() => onGadget?.('hover')}>
-                <GadgetImg kind="hover" />
-                <b>Uçan Kaykay</b>
-                <span>🔒 Admin</span>
-              </button>
-            </div>
-          </>
-        )}
+          ))}
         {tab === 'motor' && skate && (
           <div className="cs-car-wrap">
             <button className="cs-car" onClick={onSkate}>
@@ -533,6 +572,10 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
   const skateOwnUntil = skateUntilOf(player); // v221: kaykayın 20 gün ömrü
   const skateOwned = skateOwnUntil > Date.now();
   skateRef.current = { owned: skateOwned, until: Math.max(Number(player?.skateRentUntil) || 0, skateLocalRef.current) };
+  // v228: teknoloji üssünden alınan jetpack / uçan kaykay (users/{uid}.gadgets) — satın alınca hemen kullanılsın
+  const gadgetLocalRef = useRef({});
+  const gadgetsRef = useRef({});
+  gadgetsRef.current = { ...(player?.gadgets || {}), ...gadgetLocalRef.current };
   // v160.3 — başlangıç görevi 1: mini haritadan ışınlanınca tamamla (sadece görev o an 21 ise tek çağrı)
   const tpTaskRef = useRef(false);
   const onTeleported = () => {
@@ -574,6 +617,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
     if (!homeInside) setHomeJuke(false); // v202: evden çıkınca müzik kutusu penceresi kapanır
   }, [homeInside]);
   const homeInstrRef = useRef(null); // v198
+  const gameStudioRef = useRef(null); // v228: oyunun stüdyoları (GameStudios)
   const [homeInfo, setHomeInfo] = useState(null); // v196: { name, owner, floor, mine } · v200: id, locked
   const homeInfoRef = useRef(null);
   homeInfoRef.current = homeInfo;
@@ -950,6 +994,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
         uid,
         guest: isGuest,
         admin: isAdminUid(uid), // v225: admin araçları (jetpack / uçan kaykay)
+        gadgets: (k) => Boolean(gadgetsRef.current?.[k]), // v228: teknoloji üssünden alınanlar
         stream: true, // v227: bölge akışı — uzak parçalar bellekte sıkıştırılır (sadece telefonda)
         sharedNet: shared,
         cityAction: (p) => shopAction(p), // v219: kaykay kirası (shopAction › stable)
@@ -1837,6 +1882,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
       );
     // v198: evde çalgı / stüdyo (eskiden sadece eski ev ekranında vardı)
     if (zone.kind === 'homeInstr') list.push({ label: `${zone.instr === 'drums' ? '🥁' : '🎹'} Çal`, cls: 'take', on: () => homeInstrRef.current?.open(zone) });
+    if (zone.kind === 'studio') list.push({ label: studioLabel(zone.studio), cls: 'take', on: () => gameStudioRef.current?.open(zone) }); // v228
     if (zone.kind === 'homeStudio') list.push({ label: zone.studio === 'easel' ? '🎨 Resim çiz' : '🎛️ Müzik yap', cls: 'take', on: () => homeInstrRef.current?.open(zone) });
     if ((zone.kind === 'evler' || zone.evlerNear) && !guest) list.push({ label: '🏘️ Evler', cls: 'take', on: () => setEvlerOpen(true) }); // v196
     if (zone.kind === 'park' && zone.act === 'bufe') list.push({ label: '🌭 Büfe', on: () => setPanel({ kind: 'bufe' }) });
@@ -2405,6 +2451,13 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
                   </button>
                 </div>
               )}
+              {vui?.tekno && (
+                <div className="cs-venue-bar">
+                  <button className="cs-venue-btn" onClick={() => (guest ? setAskSignIn(true) : setPanel({ kind: 'tekno' }))}>
+                    {vui.label}
+                  </button>
+                </div>
+              )}
               {vui?.tamir && (
                 <div className="cs-venue-bar">
                   <button className="cs-venue-btn" onClick={() => (guest ? setAskSignIn(true) : setPanel({ kind: 'tamir' }))}>
@@ -2468,6 +2521,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
             </Suspense>
           )}
           {!guest && uid && <HomeInstruments apiRef={homeInstrRef} homeId={homeInside ? engineRef.current?.homeId?.() : null} items={homeInside ? engineRef.current?.homeItems?.() : null} inside={homeInside} user={user} name={myName} flash={flash} />}
+          {!guest && uid && <GameStudios apiRef={gameStudioRef} flash={flash} />}
           {!guest && uid && <HomeJukebox open={homeJuke && homeInside} inside={homeInside} onClose={() => setHomeJuke(false)} />}
           {!guest && uid && <HomePanel eng={engineRef.current} uid={uid} inside={homeInside} flash={flash} evtRef={homeEvtRef} Sheet={Sheet} listOpen={evlerOpen} onListClose={() => setEvlerOpen(false)} onInfo={setHomeInfo} settingsReq={homeSetReq} />}
           {/* v157 — oyunun mekânları (camii, banka, karakol, belediye): işlemler içeride */}
@@ -2644,6 +2698,18 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
           </Suspense>
         </Sheet>
       )}
+      {panel?.kind === 'tekno' && (
+        <TeknoSheet
+          emerald={Number(player?.emerald) || 0}
+          owned={gadgetsRef.current}
+          onClose={() => setPanel(null)}
+          onBought={(kind) => {
+            gadgetLocalRef.current = { ...gadgetLocalRef.current, [kind]: Date.now() };
+            gadgetsRef.current = { ...gadgetsRef.current, [kind]: Date.now() };
+            flash(`${GADGETS[kind].icon} ${GADGETS[kind].label} senin! Arabalarım › Motor`);
+          }}
+        />
+      )}
       {panel?.kind === 'fleet' && user && <FleetSheet job={panel.job} uid={user.uid} gold={gold} onClose={() => setPanel(null)} />}
       {panel?.kind === 'garage' && (
         <GarageSheet
@@ -2657,6 +2723,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
             if (!engineRef.current?.skateSummon?.()) flash('🛹 Kaykayın yok');
           }}
           admin={isAdminUid(user?.uid)}
+          gadgets={gadgetsRef.current}
           onGadget={(kind) => {
             setPanel(null);
             engineRef.current?.gadget?.(kind);

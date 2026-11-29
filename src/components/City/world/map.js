@@ -42,6 +42,7 @@ const ICON_COL = {
   casino: '#a8318a', spor: '#2f8ac2', fabrika: '#6b5a3a', netkafe: '#2a7ab8', bar: '#c23a6a', cafe: '#a8682a', ev: '#c2702a',
   stadyum: '#2f9e44', park: '#2f9e44', pist: '#d0402a', liman: '#1d6fa8', hastane: '#d0302a', benzinlik: '#2f9e5a', taksi_duragi: '#d9a400', otogar: '#c8141e', ofis: '#2a6fb5', mustakil: '#5a8a3a',
   konteyner: '#6b5a3a', bos: '#c8941e', aktivite: '#2f8ac2', restoran: '#b8862a', otopark2: '#1d4f9a', // v219
+  haber: '#c8141e', resim: '#c2562a', muzik: '#7a2ad0', tekno: '#0f8fb0', // v228
 };
 // sokak adları (yer tutucu — oyunda değiştirilebilir)
 const STREETS_X = [ // yatay yollar: z — v219: yeni harita
@@ -73,6 +74,7 @@ const GLYPH_OF = {
   casino: 'spade', spor: 'dumbbell', fabrika: 'factory', netkafe: 'monitor', bar: 'cocktail', cafe: 'cup', ev: 'house',
   stadyum: 'ball', park: 'tree', pist: 'flag', liman: 'anchor', hastane: 'cross', benzinlik: 'fuel', taksi_duragi: 'car', otogar: 'bus', ofis: 'gov', mustakil: 'house',
   konteyner: 'box', bos: 'truck', aktivite: 'ball', restoran: 'fork', otopark2: 'parking', // v219
+  haber: 'mic', resim: 'brush', muzik: 'note', tekno: 'antenna', // v228
   melon: 'fork', rest: 'cup', honey: 'fork', corn: 'fork', village: 'house', light: 'flag', anchor2: 'anchor', boat: 'anchor', view: 'eye', beach: 'umbrella',
 };
 // birim koordinat (−1…1), beyaz
@@ -346,6 +348,56 @@ function glyph(g, key) {
       g.beginPath();
       g.arc(0, 0, 0.26, 0, PI * 2);
       fill();
+      break;
+    case 'mic': // v228: haber ajansı
+      g.beginPath();
+      g.ellipse(0, -0.25, 0.26, 0.38, 0, 0, PI * 2);
+      fill();
+      g.beginPath();
+      g.arc(0, -0.1, 0.42, 0.15, PI - 0.15);
+      stroke();
+      L([[0, 0.32], [0, 0.62]]);
+      stroke();
+      L([[-0.3, 0.62], [0.3, 0.62]]);
+      stroke();
+      break;
+    case 'brush': // v228: resim atölyesi
+      L([[0.55, -0.6], [-0.05, 0.1]]);
+      g.lineWidth = 0.22;
+      stroke();
+      g.beginPath();
+      g.moveTo(-0.05, 0.05);
+      g.quadraticCurveTo(-0.45, 0.1, -0.55, 0.62);
+      g.quadraticCurveTo(-0.1, 0.55, 0.05, 0.18);
+      g.closePath();
+      fill();
+      break;
+    case 'note': // v228: müzik stüdyosu
+      g.beginPath();
+      g.ellipse(-0.3, 0.42, 0.22, 0.16, -0.4, 0, PI * 2);
+      fill();
+      g.beginPath();
+      g.ellipse(0.38, 0.28, 0.22, 0.16, -0.4, 0, PI * 2);
+      fill();
+      g.fillRect(-0.12, -0.55, 0.12, 1.0);
+      g.fillRect(0.56, -0.68, 0.12, 1.0);
+      L([[-0.06, -0.55], [0.62, -0.68]]);
+      g.lineWidth = 0.2;
+      stroke();
+      break;
+    case 'antenna': // v228: teknoloji üssü kulesi
+      L([[0, -0.7], [0, 0.7]]);
+      g.lineWidth = 0.18;
+      stroke();
+      L([[-0.4, 0.7], [0, -0.1], [0.4, 0.7]]);
+      g.lineWidth = 0.12;
+      stroke();
+      g.beginPath();
+      g.arc(0, -0.25, 0.3, 0, PI * 2);
+      fill();
+      g.beginPath();
+      g.arc(0, -0.25, 0.55, -2.4, -0.7);
+      stroke();
       break;
     case 'scale':
       g.fillRect(-0.08, -0.7, 0.16, 1.3);
@@ -670,12 +722,12 @@ export function createMap({ city, cityExtraLots, solids, citySolidCount, town, s
   town.pois.forEach((p) => pois.push(p));
   pois.push({ ...frameAt(TAGS.gise), type: 'gise', glyph: 'toll', icon: '🚧', name: 'Gişeler', color: '#1f6fd0' });
   pois.push({ ...frameAt(LEN - 46), type: 'gise', glyph: 'toll', icon: '🚧', name: 'Kervankent Gişeleri', color: '#1f6fd0' });
-  const RS_COL = { pist: '#c8141e', pistgiris: '#c8141e', cete: '#6a1a1a', piknik: '#2f7a3a', benzin: '#2f9e5a', polis: '#1d3f8a', karpuz: '#2f8f4a', seyir: '#2a7ab8', dinlenme: '#a8682a', cep: '#1d4f9a', bal: '#c2862a', kantar: '#5a5f68', misir: '#c8501a', koy: '#6b8f2a' };
-  const GL_OF = { flag: 'flag', fuel: 'fuel', police: 'police', melon: 'fork', view: 'eye', rest: 'cup', parking: 'parking', honey: 'fork', scale: 'scale', corn: 'fork', village: 'house', skull: 'target' };
+  const RS_COL = { pist: '#c8141e', pistgiris: '#c8141e', cete: '#6a1a1a', piknik: '#2f7a3a', benzin: '#2f9e5a', polis: '#1d3f8a', karpuz: '#2f8f4a', seyir: '#2a7ab8', dinlenme: '#a8682a', cep: '#1d4f9a', bal: '#c2862a', kantar: '#5a5f68', misir: '#c8501a', koy: '#6b8f2a', tekno: '#0f8fb0' }; // v228: teknoloji üssü
+  const GL_OF = { flag: 'flag', fuel: 'fuel', police: 'police', melon: 'fork', view: 'eye', rest: 'cup', parking: 'parking', honey: 'fork', scale: 'scale', corn: 'fork', village: 'house', skull: 'target', antenna: 'antenna' };
   let rsDraw = null;
   if (roadside) {
     roadside.pads.forEach((pd) => {
-      const big = pd.kind === 'koy' || pd.kind === 'dinlenme' || pd.kind === 'benzin';
+      const big = pd.kind === 'koy' || pd.kind === 'dinlenme' || pd.kind === 'benzin' || pd.kind === 'tekno';
       pois.push({ x: pd.mx, z: pd.mz, type: `rs_${pd.key}`, rs: pd.key, glyph: GL_OF[pd.glyph] || 'house', name: pd.name, color: RS_COL[pd.kind] || '#555', big, small: pd.kind === 'cep' });
     });
     rsDraw = {
@@ -748,6 +800,7 @@ export function createMap({ city, cityExtraLots, solids, citySolidCount, town, s
     { ...frameAt((TAGS.tunelA + TAGS.tunelB) / 2), name: 'Kartal Tüneli', cls: 'poi', min: 0.25 },
     { ...frameAt((TAGS.kopruA + TAGS.kopruB) / 2), name: 'Akçay Köprüsü', cls: 'poi', min: 0.25 },
     { x: -175, z: -40, name: 'Batı Denizi', cls: 'water', min: 0.3 },
+    { x: 2060, z: -1290, name: '▲ Teknoloji Üssü', cls: 'peak' }, // v228
   ];
   if (roadside) places.push(...roadside.pads.filter((pd) => pd.village).map((pd) => ({ x: pd.mx, z: pd.mz - 64, name: pd.name, cls: 'poi', min: 0.15 })));
   if (pistG) places.push({ ...pistG.label, name: PIST_PLAN.name.toLocaleUpperCase('tr-TR'), cls: 'poi', min: 0.12, max: 0.9 });

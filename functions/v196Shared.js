@@ -207,6 +207,49 @@ export const GAME_VENUE_HOUSES = Object.freeze({
   },
 });
 
+// ---- v228 — Oyunun dakika ücretli stüdyoları (houses/game_haber | game_resim | game_muzik) ------------
+// Haber Ajansı (röportaj · haber masası), Resim Atölyesi (tuval), Müzik Stüdyosu (mikser). Her birinde 2 istasyon
+// (aynı anda 2 kişi). Dakika ücreti sabit; ödenen altın oyundan çıkar (sahip / hisse yok). İstasyon kimlikleri
+// şehirdeki 3D mekânla aynı (src/components/City/world/studios.js).
+export const GAME_STUDIOS = Object.freeze({
+  haber: {
+    id: 'game_haber',
+    name: 'Neon Haber Ajansı',
+    key: 'newsdesk',
+    price: 1000,
+    items: [
+      { i: 'hb_d1', k: 'newsdesk', x: -4.6, z: -4.6, r: 0, c: 0, p: 1 },
+      { i: 'hb_d2', k: 'newsdesk', x: 4.6, z: -4.6, r: 0, c: 0, p: 1 },
+    ],
+  },
+  resim: {
+    id: 'game_resim',
+    name: 'Neon Resim Atölyesi',
+    key: 'easel',
+    price: 200,
+    items: [
+      { i: 'rs_e1', k: 'easel', x: -1.4, z: -1.2, r: 0, c: 0, p: 1 },
+      { i: 'rs_e2', k: 'easel', x: 1.4, z: -1.2, r: 0, c: 0, p: 1 },
+    ],
+  },
+  muzik: {
+    id: 'game_muzik',
+    name: 'Neon Müzik Stüdyosu',
+    key: 'mixer',
+    price: 200,
+    items: [
+      { i: 'mz_m1', k: 'mixer', x: -1.5, z: -1.6, r: 0, c: 0, p: 1 },
+      { i: 'mz_m2', k: 'mixer', x: 1.5, z: -1.6, r: 0, c: 0, p: 1 },
+    ],
+  },
+});
+export const GAME_STUDIO_BIZ = 'gstudio';
+// oyunun stüdyo belgesi mi → { id, key, price, … } | null
+export function gameStudioOf(h) {
+  const g = h && (h.ownerUid === '__game__' || h.bizGame) && h.studio ? GAME_STUDIOS[h.studio] : null;
+  return g || null;
+}
+
 // Üretildi (istemci kataloğu v195): duvar / tavan eşyaları ve bütün katalog anahtarları (sunucu ev doğrulaması)
 export const WALL_ITEM_KEYS = Object.freeze(new Set(['aranan', 'belediyeamblem', 'cini', 'cityframe', 'clock', 'curtain', 'dart', 'door_beyaz', 'door_cam', 'door_cift', 'door_doner', 'door_ferforje', 'door_hastane', 'door_klasik', 'door_market', 'door_metal', 'door_modern', 'door_salon', 'doordeco', 'dp_akustik', 'dp_beton_blok', 'dp_col', 'dp_daglar', 'dp_deniz', 'dp_gece', 'dp_gokyuzu', 'dp_grafiti', 'dp_gunbatimi', 'dp_kogus', 'dp_kumsal', 'dp_neon_sehir', 'dp_orman', 'dp_sabika', 'dp_tarla_ufku', 'dp_uzanan_yol', 'dp_uzay', 'dp_yesil_perde', 'extinguisher', 'fireplace', 'garagedoor', 'goldrecords', 'graffiti', 'gunrack', 'gunrackg', 'kupper', 'meclispano', 'menuboard', 'mirrorfull', 'neon1', 'neon2', 'neon3', 'neon4', 'neon_acik', 'neon_balik', 'neon_dondurma', 'neon_doner', 'neon_karargah', 'neon_kofte', 'neon_kokorec', 'neon_midye', 'neon_simit', 'opspano', 'painting', 'painting2', 'painting3', 'ps_tasma', 'showroom', 'siraekran', 'toolwall', 'triptych', 'tvwall', 'vaultdoor', 'wallshelf', 'win_bogaz', 'win_dag', 'win_deniz', 'win_kafe', 'win_kuzey', 'win_orman', 'win_sehir', 'win_uzay', 'win_yol', 'window']));
 export const CEIL_ITEM_KEYS = Object.freeze(new Set(['bulb', 'camiavize', 'chandelier', 'discoball', 'fanc']));

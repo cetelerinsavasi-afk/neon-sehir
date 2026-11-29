@@ -2126,7 +2126,8 @@ I('toplantimasa', 'banka', 'Meclis Toplantı Masası', '🤝', (g) => {
 }, {
   venueOnly: true,
   boxes: [[0, 0, 1.2, 2.05], [0, -2.25, 0.25, 0.25]],
-  seats: [...[-1.35, -0.45, 0.45, 1.35].flatMap((z) => [[-0.95, 0.5, z], [0.95, 0.5, z]]), [0, 0.5, -2.25]],
+  // v228: yan sandalyeler masaya dönük (sol +x, sağ −x) — yönsüz koltukta avatarlar masanın boyuna yamuk oturuyordu
+  seats: [...[-1.35, -0.45, 0.45, 1.35].flatMap((z) => [[-0.95, 0.5, z, PI / 2], [0.95, 0.5, z, -PI / 2]]), [0, 0.5, -2.25]],
 });
 I('sehirmaketi', 'banka', 'Neon Şehir Maketi', '🏙️', (g) => {
   B(g, 2.2, 0.8, 1.5, '#2b2f3a', 0, 0, 0, { r: 0.4 });

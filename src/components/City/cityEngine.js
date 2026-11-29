@@ -884,7 +884,7 @@ function slimGeometries(root) {
 const rW = (v) => v?.room?.hw ?? VROOM.W / 2;
 const rD = (v) => v?.room?.hd ?? VROOM.D / 2;
 const rH = (v) => v?.room?.h ?? VROOM.H;
-export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 'Sen', spawn = 'ev', onInteract, onTick, onReady, onEvent, onPlayerTap, snapshot = false, world = null, guest = false, cityAction = null, skateState = null, sharedNet = null, admin = false, stream = false } = {}) {
+export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 'Sen', spawn = 'ev', onInteract, onTick, onReady, onEvent, onPlayerTap, snapshot = false, world = null, guest = false, cityAction = null, skateState = null, sharedNet = null, admin = false, stream = false, gadgets = null } = {}) {
   let extras = null; // v219: cityExtras.js (helikopter, toplar, kaykay…)
   // snapshot: ekran dışı, döngüsüz motor — sadece paylaşılan şehir fotoğraflarını çizer (CityPhoto)
   // v147.1: telefonda logaritmik derinlik KAPALI (GPU'nun erken derinlik testini bozuyor → çok yavaş)
@@ -1181,6 +1181,8 @@ export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 
   const zones = [];
   const HOME_PLAY_KEYS = new Set(['pc', 'pcstation', 'console', 'arcade', 'gamer']); // v196: evde oyun
   // v198: haritada simgesi olan zemin kat dükkânları (motor galerisi, oto tamirci)
+  // v228: pazar ile plaj arasındaki stüdyo dükkânları (haber ajansı kendi lotuyla haritada)
+  const STUDIO_POI = { resim: { glyph: 'brush', icon: '🎨', name: 'Resim Atölyesi', color: '#c2562a' }, muzik: { glyph: 'note', icon: '🎧', name: 'Müzik Stüdyosu', color: '#7a2ad0' } };
   const SHOP_POI = { motogaleri: { glyph: 'moto', icon: '🏍️', name: 'Motor Galerisi', color: '#e9651c' }, tamirci: { glyph: 'wrench', icon: '🔧', name: 'Oto Tamirci', color: '#c99a06' } };
 const HOME_GYM_FREE = new Set(['bag', 'treadmill', 'bench', 'dumbbells']); // v199
 const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' }; // v198
@@ -1210,6 +1212,8 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   };
   // v207: bir noktaya en yakın koltuğun yönü (uzak oyuncunun 3D avatarı koltuğa dönük otursun)
   const seatYawNear = (x, z) => {
+    // v228: kendi yönü tanımlı koltuk (toplantı masası yanları) masanın merkezine değil kendi yönüne bakar
+    for (const s of seats) if (s.ownYaw && (s.x - x) ** 2 + (s.z - z) ** 2 < 0.25 * 0.25) return s.yaw;
     const ty = tableYaw(x, z);
     if (ty != null) return ty;
     let best = null;
@@ -1230,11 +1234,11 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     k.seats.forEach((st) => {
       const p = st.o.localToWorld(tv.set(st.x, st.y, st.z + 0.06));
       // v149: tribün koltuğunun kendi yönü (sahaya dönük) — eşya koltuklarında 0
-      seats.push({ x: p.x, y: p.y, z: p.z, yaw: yawOf(st.o.matrixWorld) + (st.yaw || 0), taken: false, tier: Boolean(st.tier), reach: st.reach || 0, front: Boolean(st.front), lie: Boolean(st.lie), ...(st.lie ? { label: '🛏️ Uzan', exitLabel: '🚶 Kalk' } : {}), ...(st.label ? { label: st.label } : {}) }); // v219: front — sadece önden oturulur (durak bankı)
+      seats.push({ x: p.x, y: p.y, z: p.z, yaw: yawOf(st.o.matrixWorld) + (st.yaw || 0), ownYaw: Boolean(st.yaw), taken: false, tier: Boolean(st.tier), reach: st.reach || 0, front: Boolean(st.front), lie: Boolean(st.lie), ...(st.lie ? { label: '🛏️ Uzan', exitLabel: '🚶 Kalk' } : {}), ...(st.label ? { label: st.label } : {}) }); // v219: front — sadece önden oturulur (durak bankı)
     });
     k.solids.forEach((s) => {
       const p = s.o.localToWorld(tv.set(s.x, 0, s.z));
-      solids.push({ x: p.x, z: p.z, hw: s.hw, hd: s.hd, yaw: yawOf(s.o.matrixWorld), item: s.item || null, key: s.key || null, ell: Boolean(s.ell), car: Boolean(s.car) });
+      solids.push({ x: p.x, z: p.z, hw: s.hw, hd: s.hd, yaw: yawOf(s.o.matrixWorld), item: s.item || null, key: s.key || null, ell: Boolean(s.ell), car: Boolean(s.car), ...(s.h > 0 ? { top: p.y + s.h } : {}) }); // v228: top — eşyanın üst yüksekliği (yoksa duvar / bina)
     });
     (k.heights || []).forEach((h) => {
       const p = h.o.getWorldPosition(new V());
@@ -1418,6 +1422,10 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     zones.push({ kind: 'evler', id: `evler_${l.i0}_${l.j0}`, title: '🏘️ Müstakil Evler', x: l.mx, z: l.mz, hw: (l.lot?.w ?? l.bw - 6) / 2, hd: (l.lot?.d ?? l.bd - 6) / 2 - 0.45, r: 0 });
   });
   // statik geometriyi malzemeye + bölgeye göre birleştir (çizim çağrısı az olsun)
+  // v228: ufuktaki şehir silueti bandı birleştirmeye girip dünyanın merkezine (Cumhuriyet Bulvarı, spor salonunun
+  // yanı) küçük bir halka olarak "basılıyordu"; gökyüzünde de hiç görünmüyordu (birleşince kubbeden çıkıyordu).
+  // Görünüm aynı kalsın diye bant gizlenir (gizli parça birleştirilmez).
+  if (band) band.visible = false;
   mergeStatic(scene);
   // v158.2 — kameraya duvar gelince şeffaflaşan parçalar (ör. pit lounge duvarları / çatısı)
   const camFades = [];
@@ -1807,16 +1815,30 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   }
 
   // --- yürüme ızgarası ------------------------------------------------------------
+  let rasterTop = -1; // v228: rasterRect → hgrid (sadece yürüme ızgarası kurulurken)
   // v157: şehir ızgarası kumsal, deniz, marina ve otoyol ağzını da kapsar (şehrin dışı outerWorld'de)
   const GX0 = CITY_GRID.x0;
   const GZ0 = CITY_GRID.z0;
   const GW = Math.ceil((CITY_GRID.x1 - CITY_GRID.x0) / RES);
   const GH = Math.ceil((CITY_GRID.z1 - CITY_GRID.z0) / RES);
   const grid = new Uint8Array(GW * GH);
+  // v228 — engel yüksekliği ızgarası (yürüme ızgarasıyla aynı hücreler): 0 boş · 1…254 = üst yükseklik × 10 cm ·
+  // 255 = boyu bilinmeyen (duvar, bina, sınır). Uçan kaykay / jetpack alçak engellerin (araba, bank, çit…)
+  // üstünden geçebilsin diye; yürüyen oyuncu için hiçbir şey değişmez.
+  const hgrid = new Uint8Array(GW * GH);
   for (let j = 0; j < GH; j++) {
-    for (let i = 0; i < GW; i++) grid[j * GW + i] = W.cityWalkInit(GX0 + (i + 0.5) * RES, GZ0 + (j + 0.5) * RES) ? 1 : 0;
+    for (let i = 0; i < GW; i++) {
+      const b = W.cityWalkInit(GX0 + (i + 0.5) * RES, GZ0 + (j + 0.5) * RES);
+      grid[j * GW + i] = b ? 1 : 0;
+      if (b) hgrid[j * GW + i] = 255;
+    }
   }
-  solids.forEach((s) => !s.car && rasterRect(s)); // v149: sadece-araba engelleri (stadyum) yayaya engel değil
+  solids.forEach((s) => {
+    if (s.car) return; // v149: sadece-araba engelleri (stadyum) yayaya engel değil
+    rasterTop = s.top > 0 ? Math.min(254, Math.max(1, Math.ceil(s.top * 10))) : 255;
+    rasterRect(s);
+  });
+  rasterTop = -1;
   // ARABA ızgarası: sadece binalar, büyük yapılar, su ve sınırlar. Lamba, ağaç,
   // bank, çiçeklik, masa, satıcı arabası… araba için engel değil (sürüş kolay olsun)
   const carGrid = new Uint8Array(GW * GH);
@@ -1853,6 +1875,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     return W.outerCarBlocked(x, z, r, m, carHint, curY);
   };
   function rasterRect({ x, z, hw, hd, yaw, ell }) {
+    // v228: hgrid'e sadece yürüme ızgarası kurulurken yazılır (rasterTop ≥ 0)
     if (ell) {
       // elips (eksen hizalı; parsel 90° dönükse eksenler yer değiştirir): içindeki hücreler dolu
       if (Math.abs(Math.sin(yaw)) > 0.7) [hw, hd] = [hd, hw];
@@ -1864,7 +1887,10 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         for (let i = i0; i <= i1; i++) {
           const px = (GX0 + (i + 0.5) * RES - x) / hw;
           const pz = (GZ0 + (j + 0.5) * RES - z) / hd;
-          if (px * px + pz * pz <= 1) grid[j * GW + i] = 1;
+          if (px * px + pz * pz <= 1) {
+            grid[j * GW + i] = 1;
+            if (rasterTop >= 0 && rasterTop > hgrid[j * GW + i]) hgrid[j * GW + i] = rasterTop;
+          }
         }
       }
       return;
@@ -1884,7 +1910,10 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         // dünya → kutu yereli (yaw ters)
         const lx = px * c - pz * sn;
         const lz = px * sn + pz * c;
-        if (Math.abs(lx) <= hw + 0.05 && Math.abs(lz) <= hd + 0.05) grid[j * GW + i] = 1;
+        if (Math.abs(lx) <= hw + 0.05 && Math.abs(lz) <= hd + 0.05) {
+          grid[j * GW + i] = 1;
+          if (rasterTop >= 0 && rasterTop > hgrid[j * GW + i]) hgrid[j * GW + i] = rasterTop;
+        }
       }
     }
   }
@@ -5212,6 +5241,28 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     const w = extras ? extras.w(x, z, me.y) : null; // v219: yürünebilir bölgeler (2. kat, sahne, çatı)
     return w != null ? w : !blockedAt(x, z) && !hitsParked(x, z) && !W.railWalkBlocked(x, z, PLAYER_R, me.y, false, walkHint);
   };
+  // v228 — (x, z)'deki engelin üst yüksekliği (m). 0: engel yok · Infinity: boyu bilinmeyen (duvar, bina, sınır).
+  // Uçan kaykay / jetpack alçak engellerin üstünden geçsin diye (yürüyüşte kullanılmaz).
+  const hCell = (x, z) => {
+    const i = Math.floor((x - GX0) / RES);
+    const j = Math.floor((z - GZ0) / RES);
+    if (i < 0 || j < 0 || i >= GW || j >= GH) return inOpenSea(x, z) ? 0 : Infinity;
+    const v = hgrid[j * GW + i];
+    return v === 255 ? Infinity : v / 10;
+  };
+  const obstTop = (x, z, r = PLAYER_R) => {
+    if (W.garages.length && W.garageBlock(x, z, r)) return Infinity;
+    if (EV) {
+      const ep = evLocal(x, z);
+      if (ep && EV.ml.blocked(ep.x, ep.z, Math.min(r, 0.3), evY)) return Infinity;
+    }
+    const m = W.modeAt(x, z);
+    let t = 0;
+    if (m === 'city') t = Math.max(hCell(x - r, z - r), hCell(x + r, z - r), hCell(x - r, z + r), hCell(x + r, z + r), hCell(x, z));
+    else if (W.outerWalkBlocked(x, z, Math.min(r, 0.3), m, walkHint)) t = Infinity;
+    if (t < Infinity && hitsParked(x, z)) t = Math.max(t, (groundY(x, z) || 0) + 1.7);
+    return t;
+  };
   function moveSmart(vx, vz, dt) {
     const ox = self.x;
     const oz = self.z;
@@ -6286,6 +6337,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   }
 
   let impFrame = 0;
+  let dbgFC = null; // DEV: serbest kamera (önizleme ekran görüntüleri)
   function render() {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -6297,6 +6349,10 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     placeSky();
     // v221: uzak avatar pozları (3D modelden) — 6 karede bir, en çok bir avatar
     if (!snapshot && IMP_Q.length && ++impFrame % 6 === 0) pumpImpostor(renderer);
+    if (import.meta.env?.DEV && dbgFC) {
+      camera.position.set(dbgFC[0], dbgFC[1], dbgFC[2]);
+      camera.lookAt(dbgFC[3], dbgFC[4], dbgFC[5]);
+    }
     renderer.render(scene, camera);
     // etiketler
     const figs = [me, ...npcs];
@@ -7410,6 +7466,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         blockedAt,
         canStand,
         freeNear,
+        obstTop, // v228
         driving: () => Boolean(driving),
         venue: () => curVenue,
         walkHint: () => walkHint,
@@ -7426,6 +7483,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         figOf: (id) => remotes.get(id)?.fig || null,
         skate: () => (skateState ? skateState() : null),
         admin: () => Boolean(admin), // v225: admin araçları (jetpack / uçan kaykay)
+        gadgetOwned: (k) => Boolean(admin) || Boolean(gadgets?.(k)), // v228: teknoloji üssünden alınan jetpack / uçan kaykay
         // v223: helikopter maç varken sahaya inemez
         noLand: (x, z) => (stadium && areaAt(x, z) === 'stadyum' && stadium.state?.()?.phase === 'live' ? 'stad' : null),
         stadCenter: () => (stadLot ? { x: stadLot.mx, z: stadLot.mz } : null),
@@ -8132,7 +8190,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
           const key = k.group.name.slice(7);
           return { x: p.x, z: p.z, icon: '🛒', name: { kokorecci: 'Kokoreççi', kofteci: 'Köfteci', donerci: 'Balık Ekmekçi', simitci: 'Simitçi', midyeci: 'Midyeci', dondurmaci: 'Dondurmacı' }[key] || key, vendor: key };
         });
-        gmap = createMap({ city, cityExtraLots: [], solids: [...solids, ...W.townSolids], citySolidCount: solids.length, town: W.town, sample: W.groundAt, lotTypes: LOT_TYPES, vendors, extraBld: W.venues.filter((v) => v.lot).map((v) => ({ type: v.type, x: v.wx, z: v.wz, hw: VROOM.W / 2 + 0.3, hd: VROOM.D / 2 + 0.3, yaw: v.ry })), roadside: { ...rsGeo(), solids: W.rsSolids }, park: W.park, extraPois: zones.filter((z) => z.kind === 'shopDoor' && SHOP_POI[z.venue]).map((z) => ({ x: z.x, z: z.z, type: z.venue, ...SHOP_POI[z.venue] })) });
+        gmap = createMap({ city, cityExtraLots: [], solids: [...solids, ...W.townSolids], citySolidCount: solids.length, town: W.town, sample: W.groundAt, lotTypes: LOT_TYPES, vendors, extraBld: W.venues.filter((v) => v.lot).map((v) => ({ type: v.type, x: v.wx, z: v.wz, hw: VROOM.W / 2 + 0.3, hd: VROOM.D / 2 + 0.3, yaw: v.ry })), roadside: { ...rsGeo(), solids: W.rsSolids }, park: W.park, extraPois: [...zones.filter((z) => z.kind === 'shopDoor' && SHOP_POI[z.venue]).map((z) => ({ x: z.x, z: z.z, type: z.venue, ...SHOP_POI[z.venue] })), ...zones.filter((z) => z.kind === 'studio' && STUDIO_POI[z.studio] && /1$/.test(z.itemId || '')).map((z) => ({ x: z.x, z: z.z, type: `studio_${z.studio}`, ...STUDIO_POI[z.studio] }))] });
       }
       return gmap;
     },
@@ -8147,6 +8205,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       }
       if (p.rs) {
         const pd = rsGeo().pads.find((q) => q.key === p.rs);
+        if (pd?.kind === 'tekno' && api.enterVenue('tekno')) return true; // v228: teknoloji üssü → kulenin salonu
         if (pd) {
           const vil = pd.village || pd.kind === 'maden';
           const lx = vil ? 0 : pd.kind === 'cete' ? -62 : Math.min(pd.x1 - 4, 9.5);
@@ -8482,6 +8541,10 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       const r = canvas.getBoundingClientRect();
       return { x: r.left + ((w.x + 1) / 2) * r.width, y: r.top + ((1 - w.y) / 2) * r.height, vis: w.z < 1 };
     },
+    dbgFreeCam: (...a) => {
+      if (import.meta.env?.DEV) dbgFC = a.length ? a : null;
+    },
+    dbgSelf: () => (import.meta.env?.DEV ? { self, me, extras, obstTop } : null),
     dbgCam(yaw) {
       if (import.meta.env?.DEV) self.camYaw = yaw;
     },

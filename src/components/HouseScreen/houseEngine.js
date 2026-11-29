@@ -1734,7 +1734,9 @@ export function createHouseEngine(
     const e = seat && objs.get(seat.id);
     if (!e?.obj) return null;
     e.obj.getWorldQuaternion(seatQ);
-    return seatE.setFromQuaternion(seatQ, 'YXZ').y;
+    // v228: koltuğun kendi yönü (ör. toplantı masasının yan sandalyeleri masaya dönük)
+    const own = Number(CATALOG_MAP[e.data.k]?.seats?.[seat.idx]?.[3]) || 0;
+    return seatE.setFromQuaternion(seatQ, 'YXZ').y + own;
   }
   function seatWorld(seat, out = new THREE.Vector3()) {
     if (!seat) return null;

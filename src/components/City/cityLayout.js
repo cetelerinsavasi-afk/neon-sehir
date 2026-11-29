@@ -47,6 +47,9 @@ export const LOTS = [
 export const CELL_LOTS = {
   '0,1': { type: 'restoran', face: 'w' }, // La Marea Restoran (lüks)
   '1,1': { type: 'otopark2', face: 's' }, // açık otopark
+  '5,0': { type: 'haber', face: 'w' }, // v228: Neon Haber Ajansı (hastane ile motor galerisinin arası)
+  // v228: camiinin çaprazı, pazarla plaj arası (eski MARKET + BÜFE) — resim atölyesi · müzik stüdyosu
+  '0,2': { shops: ['resim', 'muzik'] },
   // dükkânlar sokağı (z = 60): karşılıklı 3 + 3 dükkân. Liste kulenin kendi ekseninde soldan sağa —
   // 5,4 caddeye kuzeyden baktığı için listesi dünyada sağdan sola: petshop ile özel aksesuarcı karşı karşıya (doğu ucu)
   '5,3': { shops: ['berber', 'giyim', 'petshop'] }, // berber + giyim + petshop

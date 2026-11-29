@@ -547,6 +547,17 @@ export function geo() {
     hashBranch(br);
     branches.push(br);
   }
+  // v228 — TEKNOLOJİ ÜSSÜ: haritanın sağ yakasındaki (Akçay'ın doğusu) isimsiz dağın tepesi — yolu yok,
+  // haritadan ışınlanılır (ya da jetpack / helikopter). Düz beton tepe; kule + salon: roadside.js › B.tekno
+  {
+    const tk = { key: 'tekno', kind: 'tekno', name: 'Teknoloji Üssü', glyph: 'antenna', cx: 2060, cz: -1240, ry: 0, y0: 0, x0: -30, x1: 30, z0: -26, z1: 26, gravel: true };
+    tk.y0 = Math.max(20, naturalH(tk.cx, tk.cz) - 1.5);
+    tk.yAt = () => tk.y0 + 0.05;
+    tk.r = Math.hypot(30, 26) + 2;
+    tk.mx = tk.cx;
+    tk.mz = tk.cz;
+    pads.push(tk);
+  }
   // v219 — NEON ŞEHİR PİSTİ: pist + pist girişi (festival) cepleri (köşeleri yuvarlatılmış) ve Neon Petrol'den pist yolu
   PIST_AREAS.forEach((a) => {
     const hw = (a.x1 - a.x0) / 2;

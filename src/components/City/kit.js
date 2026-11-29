@@ -12,6 +12,26 @@ import { M, buildItem, itemBoxes, CATALOG_MAP } from '../HouseScreen/houseCatalo
 import { floorDef, wallDef, surfaceTexture } from '../HouseScreen/houseTextures.js';
 
 export { M, THREE };
+// v228 — eşya boyu önbelleği (anahtar|düşük poligon): yükseklik ölçüsü eşya türü başına bir kez
+const ITEM_H = new Map();
+const _hb = new THREE.Box3();
+function itemHeight(k, o, low) {
+  const key = `${k}|${low ? 1 : 0}`;
+  let h = ITEM_H.get(key);
+  if (h !== undefined) return h;
+  h = 0;
+  try {
+    o.updateWorldMatrix(true, true);
+    _hb.setFromObject(o);
+    const y0 = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).y;
+    const sc = o.scale.y || 1;
+    h = Number.isFinite(_hb.max.y) ? Math.max(0, (_hb.max.y - y0) / sc) : 0;
+  } catch {
+    h = 0;
+  }
+  ITEM_H.set(key, h);
+  return h;
+}
 export const V3 = THREE.Vector3;
 
 // --- doku / malzeme önbelleği -------------------------------------------------
@@ -707,7 +727,9 @@ export class Kit {
     this.add(o, live);
     if (live && ctl?.tick) this.ticks.push({ obj: o, ctl });
     if (solid && def) {
-      itemBoxes(def).forEach(([bx, bz, hw, hd]) => this.solids.push({ o, x: bx * scale, z: bz * scale, hw: hw * scale, hd: hd * scale, item: def.cat, key: k })); // v161: key → ağaçlar araca engel
+      // v228: eşyanın boyu (uçan kaykay / jetpack üstünden atlayabilsin) — eşya türü başına bir kez ölçülür
+      const ih = wallMat ? undefined : itemHeight(k, o, LOW[k] && !dyn) * scale;
+      itemBoxes(def).forEach(([bx, bz, hw, hd]) => this.solids.push({ o, x: bx * scale, z: bz * scale, hw: hw * scale, hd: hd * scale, item: def.cat, key: k, ...(ih > 0 ? { h: ih } : {}) })); // v161: key → ağaçlar araca engel
     }
     if (def?.seats && def.cat !== 'araba' && def.cat !== 'motor') def.seats.forEach((sp) => this.seats.push({ o, x: sp[0] * scale, y: sp[1] * scale, z: sp[2] * scale, ...(sp[3] ? { yaw: sp[3] } : {}), ...(def.lie ? { lie: true } : {}) })); // v220: lie → yatakta uzanılır
     if (ctl?.light) {

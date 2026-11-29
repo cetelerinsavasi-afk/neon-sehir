@@ -343,6 +343,9 @@ export function buildBankaVenue(lot) {
   tower(P.high, { w: bw - 1.2, d: bd - 1.2, h: H, x: 0, z: RZ, style: 'glass_cyan', crown: '#2bd2f5', seed: 3, base: { h: extH } });
   P.high.solids.length = 0;
   P.high.blockers.length = 0;
+  // v228: kulenin çatısında durulabilsin (eskiden kutusu yoktu → çatıya inilince lobiye düşülüyordu)
+  const tb = P.high.blocker(bw - 1.2, H - extH, bd - 1.2, 0, extH, RZ);
+  tb.userData.roofOk = true;
   // kulenin içi dolu koyu gövdesi zeminden başlıyor → lobi (oyundaki oda) onun içinde kalmasın
   P.high.group.children.filter((o) => o.isMesh && Math.abs(o.position.y - H / 2) < 0.05).forEach((o) => o.removeFromParent());
   P.high.box(bw - 1.3, H - extH, bd - 1.3, M('#121319', 0.9), 0, extH, RZ, { receive: false });
@@ -1476,20 +1479,190 @@ export function buildLimanVenue(lot) {
 }
 
 // --- HASTANE (beyaz, pencere bantları, kırmızı haç, acil saçağı, ambulans alanı) -------------
+// v228 — HASTANE: boyu 2 katı (26 m), çatıda helikopter pisti, içi 2 katlı (zemin: acil + kayıt · 2. kat: servis).
+// Merdiven sağ duvarda (spor salonunun düzeni); 2. kata yürüme cityExtras.js › hastane bölgesi. Pistin üstü kendi
+// düz engel kutusu (roofAdd 0) → helikopter / avatar piste gömülmez, havada da durmaz.
+export const HS_FL = 4.4; // 2. kat zemini
+export const HS_CEIL = 8.0; // 2. kat tavanı
+export const HS_PAD = { w: 12, y: 26.4 + 0.5 }; // pist üst yüzeyi
+// 2. kattaki eşyaların engelleri (kök yereli: a = x, b = z) — cityExtras hastane bölgesi kullanır
+export const HS_UP_BLOCKS = [
+  // yataklar (arka duvar)
+  ...[-7.0, -3.9, -0.8, 2.3].map((x) => [x - 0.55, x + 0.55, -11.65, -9.4]),
+  [-2.5, 2.5, -6.6, -5.75], // hemşire bankosu
+  [-8.5, -6.7, -2.6, -0.6], // doktor masası
+  [-8.95, -7.9, -4.9, -3.5], // kitaplık
+  [3.5, 6.5, 0.55, 1.6], // bekleme kanepesi
+  [6.45, 7.55, -12.2, -11.2], // içecek dolabı
+  [4.4, 5.6, -12.2, -11.4], // ilaç dolabı
+];
+function hsStairs(k) {
+  const n = 12;
+  const L = 5.7;
+  const Z0 = -6.9;
+  const H0 = 0.16;
+  const H1 = HS_FL;
+  const run = L / n;
+  const rise = (H1 - H0) / n;
+  const cx = 8.275;
+  const W = 1.25;
+  const st = M('#e9edf2', 0.5);
+  const no = glowMat('#ff4a5a', 1.4);
+  const dk = M('#9aa3ad', 0.35, 0.6);
+  for (let i = 0; i < n; i++) {
+    const hh = (i + 1) * rise;
+    k.box(W, hh, run + 0.01, st, cx, H0, Z0 + (i + 0.5) * run);
+    k.box(W, 0.025, 0.05, no, cx, H0 + hh - 0.01, Z0 + i * run + 0.03, { cast: false });
+  }
+  const ang = Math.atan2(H1 - H0, L);
+  const len = Math.hypot(L, H1 - H0);
+  const r = k.box(0.06, 0.06, len, dk, 7.66, H0 + (H1 - H0) / 2 + 0.95, Z0 + L / 2, { center: true });
+  r.rotation.x = -ang;
+  for (let j = 0; j <= 4; j++) {
+    const zz = Z0 + 0.2 + (j * (L - 0.4)) / 4;
+    const yy = H0 + (H1 - H0) * ((zz - Z0) / L);
+    k.box(0.05, 0.95, 0.05, dk, 7.66, yy, zz);
+  }
+  const gp = k.mesh(new THREE.PlaneGeometry(len, 0.85), GLASS(), 7.64, H0 + (H1 - H0) / 2 + 0.5, Z0 + L / 2, PI / 2, { cast: false, receive: false });
+  gp.rotation.order = 'YXZ';
+  gp.rotation.x = ang;
+  gp.renderOrder = 5;
+  // üst katta merdiven boşluğunun korkuluğu
+  k.box(0.06, 0.06, L + 0.1, dk, 7.58, H1 + 1, Z0 + L / 2);
+  for (let q = 0; q <= 3; q++) k.box(0.05, 1, 0.05, dk, 7.58, H1, Z0 + (q * L) / 3);
+  const g2 = k.mesh(new THREE.PlaneGeometry(L, 0.9), GLASS(), 7.58, H1 + 0.5, Z0 + L / 2, PI / 2, { cast: false, receive: false });
+  g2.renderOrder = 5;
+  k.box(1.4, 0.06, 0.06, dk, 8.3, H1 + 1, Z0 - 0.02);
+  k.box(0.05, 1, 0.05, dk, 8.95, H1, Z0 - 0.02);
+  const g3 = k.mesh(new THREE.PlaneGeometry(1.35, 0.9), GLASS(), 8.28, H1 + 0.5, Z0 - 0.02, 0, { cast: false, receive: false });
+  g3.renderOrder = 5;
+  k.sign('hs_merdiven', '↑ 2. KAT · SERVİS', 0.32, 8.28, 2.05, Z0 - 0.12, PI, { color: '#ffffff', bg: '#c8141e', font: '900 100px Arial, sans-serif', light: false });
+}
+// zemin katın tavanında merdiven boşluğu (oda yereli dikdörtgen)
+function holeCeil(j, [hx0, hx1, hz0, hz1]) {
+  try {
+    const hide = [];
+    j.group.traverse((o) => {
+      const g = o.geometry && o.geometry.parameters;
+      if (o.isMesh && g && Math.abs(g.width - ROOM.W) < 0.01 && Math.abs(g.height - ROOM.D) < 0.01 && o.position.y > 3 && Math.abs(o.rotation.x - PI / 2) < 0.01) hide.push(o);
+    });
+    hide.forEach((o) => {
+      o.visible = false;
+      const m = o.material;
+      const y = o.position.y;
+      const X0 = -ROOM.W / 2;
+      const X1 = ROOM.W / 2;
+      const Z0 = -ROOM.D / 2;
+      const Z1 = ROOM.D / 2;
+      [[X0, hx0, Z0, Z1], [hx0, X1, Z0, hz0], [hx0, X1, hz1, Z1], [hx1, X1, hz0, hz1]].forEach(([x0, x1, z0, z1]) => {
+        if (x1 - x0 < 0.01 || z1 - z0 < 0.01) return;
+        const p = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), m);
+        p.rotation.x = PI / 2;
+        p.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+        j.group.add(p);
+      });
+    });
+  } catch (err) {
+    console.warn(err);
+  }
+}
+function hsUpper(k) {
+  const FL = HS_FL;
+  const it = (key, x, z, r = 0, ti = 0) => k.item(key, x, z, r, ti, { y: FL, solid: false });
+  // zemin (açık mint karo) + kat çizgisi
+  k.floor('zemin_beyaz', ROOM.W - 0.1, ROOM.D - 0.1, 0, RZ, FL + 0.012, { offset: true });
+  k.box(ROOM.W - 2, 0.02, 0.5, M('#7fd0c8', 0.5), -0.6, FL, RZ + 3.4, { cast: false });
+  // servis: 4 yatak + perdeler + serumlar (arka duvar)
+  [-7.0, -3.9, -0.8, 2.3].forEach((x, n) => {
+    it('hastaneyatak', x, RZ - 5.3); // yatağa uzanılır (eşyanın kendi koltuğu)
+    it('serum', x + 1.05, RZ - 6.3);
+    if (n < 3) it('perdebolme', x + 1.55, RZ - 5.2, 2);
+  });
+  it('ilacdolabi', 5.0, RZ - 6.7);
+  it('extinguisher', 7.2, RZ - 6.95);
+  // hemşire bankosu (orta) + bilgisayar
+  it('officedesk', -1.2, RZ - 1.0, 4);
+  it('officedesk', 1.2, RZ - 1.0, 4);
+  k.sign('hs_hemsire', 'HEMŞİRE', 0.3, 0, FL + 1.25, RZ - 0.55, 0, { color: '#ffffff', bg: '#1d8a7a', font: '900 100px Arial, sans-serif', light: false });
+  // doktor odası köşesi (sol ön): masa + koltuk + kitaplık
+  it('officedesk', -7.6, RZ + 3.6, 2);
+  it('bookshelf', -8.4, RZ + 1.0, 2);
+  it('plantb', -8.3, RZ + 6.3);
+  // bekleme: kanepe + sehpa + TV + otomat
+  it('sofa3', 5.0, RZ + 6.3, 4);
+  it('tvwall', -9, RZ - 4.6, 2);
+  it('drinkfridge', 7.0, RZ - 6.5);
+  it('plantb', 8.3, RZ + 6.3);
+  it('clock', 0, RZ - 7);
+  // tavan ışıkları + tabela
+  for (const x of [-5.5, 0, 5.5]) k.box(2.6, 0.05, 0.4, glowMat('#f4fbff', 2.4), x, HS_CEIL - 0.08, RZ - 2, { cast: false });
+  k.sign('hs_servis', 'SERVİS', 0.5, -3.0, FL + 2.7, RZ - 6.95, 0, { color: '#ffffff', bg: '#1d8a7a', font: '900 100px Arial, sans-serif', light: false });
+  k.light(-4, FL + 3, RZ - 2, '#f4fbff', 6, 12);
+  k.light(4, FL + 3, RZ + 2, '#f4fbff', 5, 11);
+}
 export function buildHastaneVenue(lot) {
   DOOR.x = 0;
   const P = newParts('hastane');
   const { w, d } = lot;
   P.base.floor('beton', w, d, 0, 0);
-  const extH = 13;
-  shell(P, { ext: wallExt('beton_duvar', '#eef2f6'), extH, venue: NEW_VENUES.hastane, doorKey: 'door_cam', vitrine: true });
+  const extH = 26;
+  shell(P, { ext: wallExt('beton_duvar', '#eef2f6'), extH, venue: NEW_VENUES.hastane, doorKey: 'door_cam', vitrine: true, noHigh: true });
+  const white = M('#eef2f6', 0.75);
+  const dkF = M('#5d6a78', 0.4, 0.5);
+  // 2. kat bandı (3,6–8 m): cam giydirme cephe — içerisi (servis) dışarıdan görünür
+  const glassBand = (gw, gd, x, z, along) => {
+    const L = along ? gw : gd;
+    const g = P.high.mesh(new THREE.PlaneGeometry(L, HS_CEIL - LOWH - 0.5), GLASS(), x, LOWH + 0.5 + (HS_CEIL - LOWH - 0.5) / 2, z, along ? 0 : PI / 2, { cast: false, receive: false });
+    g.renderOrder = 5;
+    P.high.box(along ? gw : 0.3, 0.5, along ? 0.3 : gd, white, x, LOWH, z);
+    const n = Math.max(1, Math.round(L / 2.3));
+    for (let i = 0; i <= n; i++) {
+      const o = -L / 2 + (i * L) / n;
+      P.high.box(0.12, HS_CEIL - LOWH, 0.14, dkF, x + (along ? o : 0), LOWH, z + (along ? 0 : o));
+    }
+  };
+  glassBand(BW, 0, 0, FRONT - 0.15, true);
+  glassBand(BW, 0, 0, RZ - BD / 2 + 0.15, true);
+  glassBand(0, BD, -BW / 2 + 0.15, RZ, false);
+  glassBand(0, BD, BW / 2 - 0.15, RZ, false);
+  // ara kat döşemesi (merdiven boşluğu açık) + 2. katın tavanı
+  holeBox(P.high, BW, 0.35, BD, M('#d9dde3', 0.6), 0, 4.05, RZ, [7.6, 9.6, -6.9, -1.2]);
+  P.high.mesh(new THREE.PlaneGeometry(ROOM.W, ROOM.D), M('#f4f6f8', 0.8), 0, HS_CEIL - 0.02, RZ, 0, { cast: false, rx: PI / 2 });
+  // üst kütle (8–26 m): beyaz beton, kat kat pencere şeritleri
+  P.high.box(BW, extH - HS_CEIL, BD, white, 0, HS_CEIL, RZ);
+  for (let y = HS_CEIL + 1.1; y < extH - 1.5; y += 3.6) {
+    P.high.box(BW - 1.5, 1.3, 0.05, glowMat('#dff2ff', 0.8), 0, y, FRONT + 0.03, { cast: false });
+    P.high.box(BW - 1.5, 1.3, 0.05, glowMat('#dff2ff', 0.7), 0, y, RZ - BD / 2 - 0.03, { cast: false });
+    for (const sx of [-1, 1]) P.high.box(0.05, 1.3, BD - 1.5, glowMat('#dff2ff', 0.7), sx * (BW / 2 + 0.03), y, RZ, { cast: false });
+  }
   P.high.box(BW + 0.4, 0.4, BD + 0.4, M('#c9d3de', 0.6), 0, extH, RZ);
-  for (let f = 1; f < 3; f++) P.high.box(BW - 1.5, 1.3, 0.05, glowMat('#dff2ff', 0.8), 0, 2 + f * 3.6, FRONT + 0.03, { cast: false });
-  for (const sx of [-1, 1]) for (let f = 0; f < 3; f++) P.high.box(0.05, 1.3, BD - 1.5, glowMat('#dff2ff', 0.7), sx * (BW / 2 + 0.03), 5.6 + f * 2.4, RZ, { cast: false });
+  // kızılay haçı + tabela (yükseltildi)
   const red = glowMat('#ff2a3a', 2.6);
-  P.high.box(0.9, 3.2, 0.2, red, BW / 2 - 2.6, 9.4, FRONT + 0.1, { cast: false });
-  P.high.box(3.2, 0.9, 0.2, red, BW / 2 - 2.6, 9.4 + 1.15, FRONT + 0.1, { cast: false });
-  P.high.sign('hastane', 'HASTANE', 1.4, -3, 10.6, FRONT + 0.06, 0, { color: '#ffffff', glow: '#ff2a3a', font: '900 120px Arial, sans-serif', li: 8, ld: 14 });
+  P.high.box(1.2, 4.2, 0.2, red, BW / 2 - 3, 18.6, FRONT + 0.1, { cast: false });
+  P.high.box(4.2, 1.2, 0.2, red, BW / 2 - 3, 18.6 + 1.5, FRONT + 0.1, { cast: false });
+  P.high.sign('hastane', 'HASTANE', 1.6, -3, 23.4, FRONT + 0.06, 0, { color: '#ffffff', glow: '#ff2a3a', font: '900 120px Arial, sans-serif', li: 8, ld: 14 });
+  P.high.sign('hastane_yan', 'NEON ŞEHİR HASTANESİ', 0.9, BW / 2 + 0.06, 23.4, RZ, PI / 2, { color: '#ffffff', glow: '#ff2a3a', font: '900 110px Arial, sans-serif', light: false });
+  // çatı: HELİKOPTER PİSTİ (düz, kendi engel kutusu → gömülme yok)
+  const PY = extH + 0.4;
+  P.high.box(HS_PAD.w, 0.35, HS_PAD.w, M('#3a3f47', 0.85), 0, PY, RZ);
+  P.high.box(HS_PAD.w + 0.1, 0.06, HS_PAD.w + 0.1, M('#f2c200', 0.6), 0, PY + 0.3, RZ, { cast: false });
+  P.high.box(HS_PAD.w - 0.4, 0.06, HS_PAD.w - 0.4, M('#3a3f47', 0.85), 0, PY + 0.31, RZ, { cast: false });
+  P.high.item('helipad', 0, RZ, 0, 0, { y: PY + 0.375, scale: 2.2, solid: false }); // disk üstü ≈ PY + 0,52
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * PI * 2;
+    P.high.item('padlight', Math.sin(a) * 5.6, RZ + Math.cos(a) * 5.6, 0, 0, { y: PY + 0.35, solid: false });
+  }
+  P.high.item('windsock', BW / 2 - 1, RZ - BD / 2 + 1, 0, 0, { y: PY, solid: false });
+  for (const [x, z] of [[-BW / 2 + 0.6, RZ - BD / 2 + 0.6], [BW / 2 - 0.6, RZ + BD / 2 - 0.6]]) P.high.box(0.3, 0.6, 0.3, glowMat('#ff2a3a', 2.2), x, PY, z, { cast: false });
+  const pb = P.high.blocker(HS_PAD.w, 2.2, HS_PAD.w, 0, PY + 0.5 - 2.2, RZ); // ≥ 1,8 m (çatı listesine girsin)
+  pb.userData.roofOk = true;
+  pb.userData.roofAdd = 0;
+  const sh = P.base.blockers.find((b) => b.userData.venueShell);
+  if (sh) sh.userData.roofAdd = 0.4;
+  // iç: 2. kat + merdiven + zemin tavanında merdiven boşluğu
+  hsUpper(P.high);
+  hsStairs(P.high);
+  holeCeil(P.int, [7.6, 9.6, -1.7, 4.0]);
   // acil girişi saçağı
   P.low[0].box(8, 0.3, 4.0, M('#d9e1ea', 0.5, 0.2), 0, 3.6, FRONT + 2.0);
   for (const x of [-3.7, 3.7]) {
@@ -1500,6 +1673,280 @@ export function buildHastaneVenue(lot) {
   J.paintBay(P.base, 0, d / 2 - 4, 8, 6, '#ff2a3a', 'AMBULANS');
   P.base.pool(0, FRONT + 3, '#ff2a3a', 12, 0.16, 0.4);
   return finish(P, 'hastane', NEW_VENUES.hastane, { x: 0, z: FRONT + 1.2 });
+}
+
+// v228 — NEON HABER AJANSI (hastane ile motor galerisinin arasındaki bina): cam kule, cephede dev LED ekran ve
+// kayan haber bandı, çatıda uydu antenleri + verici direği. İçeride iki haber stüdyosu (röportaj · dakikası 1.000),
+// haber merkezi ve danışma. Stüdyo istasyonları: 'studio' bölgesi (CityScreen › GameStudios).
+function newsScreenTex(key, title, sub, c1, c2) {
+  return canvasTex(key, 1024, 512, (g, W, H) => {
+    const gr = g.createLinearGradient(0, 0, W, H);
+    gr.addColorStop(0, '#071026');
+    gr.addColorStop(1, '#0d2a5c');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, W, H);
+    g.globalAlpha = 0.18;
+    g.strokeStyle = '#38d1ff';
+    g.lineWidth = 2;
+    for (let x = 0; x < W; x += 48) {
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x, H);
+      g.stroke();
+    }
+    for (let y = 0; y < H; y += 48) {
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(W, y);
+      g.stroke();
+    }
+    g.globalAlpha = 0.35;
+    g.fillStyle = '#38d1ff';
+    g.beginPath();
+    g.arc(W * 0.78, H * 0.42, 150, 0, PI * 2);
+    g.fill();
+    g.globalAlpha = 1;
+    g.fillStyle = c1;
+    g.fillRect(0, H - 120, W, 120);
+    g.fillStyle = c2;
+    g.fillRect(0, H - 120, 300, 120);
+    g.fillStyle = '#ffffff';
+    g.font = '900 64px Arial';
+    g.textBaseline = 'middle';
+    g.fillText(sub, 26, H - 60);
+    g.font = '900 54px Arial';
+    g.fillText('SON DAKİKA · Neon Şehir\'de bugün neler oldu?', 330, H - 60);
+    g.font = '900 150px Arial';
+    g.fillText(title, 44, H * 0.36);
+    g.font = '700 54px Arial';
+    g.fillStyle = '#bfe9ff';
+    g.fillText('7/24 CANLI YAYIN', 50, H * 0.6);
+  }, { repeat: false });
+}
+export function buildHaberVenue(lot) {
+  DOOR.x = 0;
+  const P = newParts('haber');
+  const { w, d } = lot;
+  const venue = NEW_VENUES.haber;
+  P.base.floor('mermer_beyaz', w, d, 0, 0);
+  const extH = 5.2;
+  shell(P, { ext: wallExt('boya_lacivert', '#1d2a4a'), extH, venue, doorKey: 'door_cam', vitrine: true, ceil: '#0c1222' });
+  const bw = ROOM.W + 2 * T;
+  const bd = ROOM.D + 2 * T;
+  const H = 34;
+  // cam kule (lobinin üstünde) — sadece görüntü
+  tower(P.high, { w: bw - 1.2, d: bd - 1.2, h: H, x: 0, z: RZ, style: 'cam_ofis', crown: '#38d1ff', seed: 2281, base: { h: extH } });
+  P.high.solids.length = 0;
+  P.high.blockers.length = 0;
+  P.high.group.children.filter((o) => o.isMesh && Math.abs(o.position.y - H / 2) < 0.05).forEach((o) => o.removeFromParent());
+  P.high.box(bw - 1.3, H - extH, bd - 1.3, M('#1b2333', 0.9), 0, extH, RZ, { receive: false });
+  const tb = P.high.blocker(bw - 1.2, H - extH, bd - 1.2, 0, extH, RZ);
+  tb.userData.roofOk = true; // çatısında durulur
+  // lobi üstü kuşak + kayan haber bandı (kırmızı)
+  P.high.box(bw + 0.3, 0.9, bd + 0.3, M('#0c1222', 0.5, 0.3), 0, extH - 0.2, RZ);
+  const band = newsScreenTex('haber_band', 'NEON 24', 'CANLI', '#c8141e', '#7a0a12');
+  P.high.mesh(new THREE.PlaneGeometry(bw + 0.1, 0.62), new THREE.MeshBasicMaterial({ map: band, toneMapped: false }), 0, extH + 0.25, FRONT + 0.17, 0, { cast: false });
+  // cephede dev LED ekran
+  const scr = newsScreenTex('haber_led', 'NEON HABER', 'CANLI', '#c8141e', '#7a0a12');
+  P.high.box(11.4, 6.6, 0.35, M('#0a0d14', 0.4, 0.5), -2.2, 9.2, FRONT - 0.42);
+  P.high.mesh(new THREE.PlaneGeometry(11, 6.2), new THREE.MeshBasicMaterial({ map: scr, toneMapped: false }), -2.2, 12.5, FRONT - 0.06, 0, { cast: false });
+  P.high.box(11.6, 0.12, 0.12, glowMat('#38d1ff', 2.4), -2.2, 15.8, FRONT - 0.2, { cast: false });
+  P.high.box(11.6, 0.12, 0.12, glowMat('#38d1ff', 2.4), -2.2, 9.15, FRONT - 0.2, { cast: false });
+  P.high.sign('haber_ajans', 'NEON HABER AJANSI', 1.0, 0, H - 2.6, FRONT - 0.3, 0, { color: '#ffffff', glow: '#38d1ff', font: '900 110px Arial, sans-serif', li: 8, ld: 14 });
+  P.high.sign('haber_yan', 'NEON 24 · HABER', 1.0, bw / 2 - 0.3, H - 2.6, RZ, PI / 2, { color: '#ffffff', glow: '#e02636', font: '900 110px Arial, sans-serif', light: false });
+  P.low[0].sign('haber_giris', '📺 NEON HABER AJANSI', 0.42, -4.6, 3.95, FRONT + 0.08, 0, { color: '#ffffff', bg: '#0c1222', border: '#38d1ff', font: '900 100px Arial, sans-serif', light: false, opaque: true });
+  // çatı: uydu antenleri + verici direği (kırmızı ikaz lambalı)
+  const ry = H + 0.5;
+  const steel = M('#c9d1db', 0.35, 0.8);
+  [[-5, RZ - 3], [-1.5, RZ - 4.5], [2.5, RZ - 3.2]].forEach(([x, z], i) => {
+    P.high.cyl(0.12, 0.16, 1.4, steel, x, ry, z, 10);
+    const dish = P.high.mesh(new THREE.SphereGeometry(1.2 - i * 0.15, 20, 10, 0, PI * 2, 0, 0.9), new THREE.MeshStandardMaterial({ color: '#f4f6f8', roughness: 0.4, metalness: 0.3, side: THREE.DoubleSide }), x, ry + 1.6, z, 0);
+    dish.rotation.x = -0.9;
+    dish.rotation.z = 0.3 * (i - 1);
+  });
+  P.high.cyl(0.25, 0.45, 14, steel, 5.6, ry, RZ + 2.4, 8);
+  for (let y = 2; y < 14; y += 2.5) P.high.box(1.4 - y * 0.06, 0.08, 0.08, steel, 5.6, ry + y, RZ + 2.4, { cast: false });
+  P.high.mesh(new THREE.SphereGeometry(0.28, 10, 8), glowMat('#ff2a3a', 3), 5.6, ry + 14.2, RZ + 2.4, 0, { cast: false });
+  // iç: arka duvarda video duvarı, stüdyo ışık rampası, stüdyo zemin çizgileri
+  const inn = P.int;
+  const vw = newsScreenTex('haber_vw', 'NEON 24', 'CANLI', '#c8141e', '#7a0a12');
+  inn.box(5.6, 2.7, 0.12, M('#0a0d14', 0.4, 0.5), 0, 0.55, -ROOM.D / 2 + 0.08, { cast: false });
+  inn.mesh(new THREE.PlaneGeometry(5.3, 2.45), new THREE.MeshBasicMaterial({ map: vw, toneMapped: false }), 0, 1.9, -ROOM.D / 2 + 0.15, 0, { cast: false });
+  for (const sx of [-1, 1]) {
+    inn.box(5.4, 0.12, 0.12, M('#2a2f3a', 0.4, 0.7), sx * 4.6, ROOM.H - 0.35, -2.6, { cast: false });
+    for (let i = 0; i < 4; i++) {
+      const lx = sx * 4.6 - 2 + i * 1.33;
+      inn.cyl(0.13, 0.17, 0.32, M('#14161b', 0.4, 0.6), lx, ROOM.H - 0.75, -2.6, 10);
+      inn.cyl(0.13, 0.13, 0.02, glowMat(i % 2 ? '#bfe9ff' : '#fff4e0', 2.2), lx, ROOM.H - 0.77, -2.6, 10, { cast: false });
+    }
+    inn.box(5.2, 0.015, 0.06, glowMat('#38d1ff', 1.8), sx * 4.6, 0.17, -1.2, { cast: false });
+    inn.sign(`haber_st${sx}`, sx < 0 ? 'STÜDYO 1' : 'STÜDYO 2', 0.32, sx * 4.6, 3.05, -ROOM.D / 2 + 0.14, 0, { color: '#ffffff', bg: '#c8141e', font: '900 100px Arial, sans-serif', light: false });
+  }
+  inn.sign('haber_hm', 'HABER MERKEZİ', 0.34, -ROOM.W / 2 + 0.1, 2.6, 3.6, PI / 2, { color: '#ffffff', bg: '#1d2a4a', font: '900 100px Arial, sans-serif', light: false });
+  // stüdyo bölgeleri (haber masasına yaklaşınca "🎙️ Röportaj ver")
+  [['hb_d1', -4.6], ['hb_d2', 4.6]].forEach(([id, x], n) => {
+    P.base.zone({ kind: 'studio', studio: 'haber', itemId: id, title: `📺 Neon Haber Ajansı · Stüdyo ${n + 1}`, x, z: RZ - 4.4, r: 2.4 });
+  });
+  P.base.pool(0, FRONT + 1.8, '#38d1ff', 12, 0.17, 0.45);
+  P.base.light(0, 4.6, FRONT + 2.2, '#bfe9ff', 7, 12);
+  P.base.item('planter', -w / 2 + 1.2, d / 2 - 0.8, 0);
+  P.base.item('planter', w / 2 - 1.2, d / 2 - 0.8, 0);
+  P.base.item('streetlamp', w / 2 - 0.8, FRONT + 2.5, 4);
+  return finish(P, 'haber', venue, { x: 0, z: FRONT + 1.2 });
+}
+
+// v228 — TEKNOLOJİ ÜSSÜ: haritanın sağındaki isimsiz dağın tepesinde ince uzun kule (TV kulesi gibi: gövde, seyir
+// küresi, verici direği). Kulenin dibindeki camlı salona girilir; içeride uçan kaykay ve jetpack sergileniyor,
+// "🚀 Teknoloji Mağazası" düğmesiyle zümrütle alınır (functions/stable.js GADGETS). Kurulum: roadside.js › B.tekno.
+export const TEKNO_TOWER = { h: 78, pod: 52 };
+function hoverModel(k, x, y, z, ry = 0) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.rotation.y = ry;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.5), M('#5a1fb0', 0.35, 0.4));
+  deck.position.y = 0.1;
+  g.add(deck);
+  for (const sx of [-1, 1]) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.12, 20), M('#5a1fb0', 0.35, 0.4));
+    cap.position.set(sx * 0.8, 0.1, 0);
+    g.add(cap);
+    const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.03, 18), glowMat('#19e8ff', 2.6));
+    jet.position.set(sx * 0.62, 0.02, 0);
+    g.add(jet);
+  }
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.03, 0.52), glowMat('#19e8ff', 2));
+  strip.position.y = 0.04;
+  g.add(strip);
+  k.add(g);
+  return g;
+}
+function jetModel(k, x, y, z, ry = 0) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.rotation.y = ry;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.22), M('#262a33', 0.4, 0.5));
+  body.position.y = 0.55;
+  g.add(body);
+  for (const sx of [-1, 1]) {
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.72, 16), M('#e9edf2', 0.25, 0.85));
+    tank.position.set(sx * 0.3, 0.55, -0.02);
+    g.add(tank);
+    const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.14, 12), M('#3a3d44', 0.4, 0.6));
+    noz.position.set(sx * 0.3, 0.12, -0.02);
+    g.add(noz);
+    const fl = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.3, 12), glowMat('#ff9a2e', 2.6));
+    fl.position.set(sx * 0.3, -0.08, -0.02);
+    fl.rotation.x = PI;
+    g.add(fl);
+  }
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.05, 0.23), glowMat('#19e8ff', 2.2));
+  band.position.y = 0.66;
+  g.add(band);
+  k.add(g);
+  return g;
+}
+function teknoScreen(key, lines) {
+  return canvasTex(key, 1024, 512, (g, W, H) => {
+    const gr = g.createLinearGradient(0, 0, W, H);
+    gr.addColorStop(0, '#02121c');
+    gr.addColorStop(1, '#062a3a');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(25,232,255,0.25)';
+    g.lineWidth = 2;
+    for (let x = 0; x < W; x += 40) {
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x + 120, H);
+      g.stroke();
+    }
+    g.strokeStyle = '#19e8ff';
+    g.lineWidth = 8;
+    roundRect(g, 14, 14, W - 28, H - 28, 26);
+    g.stroke();
+    g.fillStyle = '#e9fdff';
+    g.textBaseline = 'middle';
+    g.font = '900 96px Arial';
+    g.fillText(lines[0], 56, 120);
+    g.font = '700 52px Arial';
+    g.fillStyle = '#9ff3ff';
+    lines.slice(1).forEach((t, i) => g.fillText(t, 60, 240 + i * 80));
+  }, { repeat: false });
+}
+export function buildTeknoVenue(lot) {
+  DOOR.x = 0;
+  const P = newParts('tekno');
+  const { w, d } = lot;
+  const venue = NEW_VENUES.tekno;
+  P.base.floor('beton', w, d, 0, 0);
+  const extH = 6.4;
+  shell(P, { ext: glassExt('#0b2a3a'), extH, venue, doorKey: 'door_cam', vitrine: true, ceil: '#081018', noHigh: true });
+  P.lowInner.forEach((g) => g.children.forEach((o) => {
+    if (o.isMesh && o.geometry?.type === 'PlaneGeometry') o.material = GLASS();
+  }));
+  // cam salonun üst kuşağı (koyu metal) + ışık şeridi
+  P.high.box(BW, extH - LOWH, BD, M('#101b27', 0.35, 0.7), 0, LOWH, RZ);
+  P.high.box(BW + 0.04, 0.08, BD + 0.04, glowMat('#19e8ff', 2.2), 0, LOWH + 0.2, RZ, { cast: false });
+  // salonun çatısı + ışık halkası
+  P.high.box(BW + 0.6, 0.5, BD + 0.6, M('#0e1620', 0.4, 0.6), 0, extH, RZ);
+  P.high.box(BW + 0.62, 0.1, 0.1, glowMat('#19e8ff', 2.6), 0, extH + 0.25, FRONT + 0.31, { cast: false });
+  P.high.box(BW + 0.62, 0.1, 0.1, glowMat('#19e8ff', 2.6), 0, extH + 0.25, RZ - BD / 2 - 0.31, { cast: false });
+  const sh = P.base.blockers.find((b) => b.userData.venueShell);
+  if (sh) sh.userData.roofAdd = 0.5;
+  // KULE: ince gövde (salonun arkasında yükselir), seyir küresi, verici direği
+  const steel = M('#d9e1ea', 0.3, 0.75);
+  const TZ = RZ - 2.2;
+  const { h: TH, pod: PODY } = TEKNO_TOWER;
+  P.high.cyl(1.9, 2.6, PODY, steel, 0, extH + 0.5, TZ, 20);
+  for (let y = extH + 4; y < PODY; y += 6) P.high.cyl(2.25, 2.25, 0.18, glowMat('#19e8ff', 1.8), 0, y, TZ, 20, { cast: false });
+  // seyir küresi (iki katlı disk, camlı kuşak)
+  P.high.cyl(6.4, 3.0, 2.2, M('#e9edf2', 0.3, 0.7), 0, PODY - 2.2, TZ, 32);
+  P.high.cyl(7.0, 6.4, 0.5, M('#e9edf2', 0.3, 0.7), 0, PODY, TZ, 32);
+  const ring = P.high.cyl(7.02, 7.02, 2.6, new THREE.MeshStandardMaterial({ color: '#7ff4ff', emissive: '#19c8e8', emissiveIntensity: 1.1, roughness: 0.1, metalness: 0.4, transparent: true, opacity: 0.85 }), 0, PODY + 0.5, TZ, 32, { open: true, cast: false });
+  ring.renderOrder = 4;
+  P.high.cyl(6.6, 7.0, 0.5, M('#e9edf2', 0.3, 0.7), 0, PODY + 3.1, TZ, 32);
+  P.high.cyl(3.2, 6.6, 1.6, M('#e9edf2', 0.3, 0.7), 0, PODY + 3.6, TZ, 32);
+  P.high.cyl(7.12, 7.12, 0.12, glowMat('#ff3fd1', 2.4), 0, PODY + 0.42, TZ, 32, { cast: false, open: true });
+  // direk + ikaz lambaları
+  P.high.cyl(0.9, 1.4, TH - PODY - 5, steel, 0, PODY + 5.2, TZ, 12);
+  P.high.cyl(0.18, 0.35, 14, M('#c8141e', 0.5, 0.4), 0, TH - 0.2, TZ, 8);
+  P.high.mesh(new THREE.SphereGeometry(0.5, 12, 8), glowMat('#ff2a3a', 3), 0, TH + 14, TZ, 0, { cast: false });
+  P.high.mesh(new THREE.SphereGeometry(0.4, 10, 8), glowMat('#ff2a3a', 3), 0, PODY + 5.6, TZ + 2.4, 0, { cast: false });
+  P.high.sign('tekno_kule', 'TEKNOLOJİ ÜSSÜ', 1.2, 0, extH + 2.0, FRONT - 0.2, 0, { color: '#e9fdff', glow: '#19e8ff', font: '900 110px Arial, sans-serif', li: 8, ld: 14 });
+  // İÇ: ışıklı ızgara zemin, tavanda ışık halkası, arka duvarda dev ekran, iki sergi kaidesi, sunucu dolapları
+  const inn = P.int;
+  const cy = glowMat('#19e8ff', 1.6);
+  for (let x = -8; x <= 8; x += 2) inn.box(0.04, 0.012, ROOM.D - 0.6, cy, x, 0.165, 0, { cast: false });
+  for (let z = -6; z <= 6; z += 2) inn.box(ROOM.W - 0.6, 0.012, 0.04, cy, 0, 0.165, z, { cast: false });
+  inn.cyl(4.2, 4.2, 0.08, glowMat('#ff3fd1', 2.2), 0, ROOM.H - 0.12, -0.5, 40, { cast: false, open: true });
+  inn.cyl(2.6, 2.6, 0.08, glowMat('#19e8ff', 2.2), 0, ROOM.H - 0.12, -0.5, 40, { cast: false, open: true });
+  const scr = teknoScreen('tekno_scr', ['TEKNOLOJİ ÜSSÜ', '🛸 Uçan Kaykay · 99 zümrüt', '🎒 Jetpack · 199 zümrüt', 'Süresiz · bir kez al, hep senin']);
+  inn.box(8.2, 3.0, 0.14, M('#05080c', 0.3, 0.5), 0, 0.4, -ROOM.D / 2 + 0.09, { cast: false });
+  inn.mesh(new THREE.PlaneGeometry(7.9, 2.75), new THREE.MeshBasicMaterial({ map: scr, toneMapped: false }), 0, 1.9, -ROOM.D / 2 + 0.17, 0, { cast: false });
+  [[-3.2, 'hover'], [3.2, 'jet']].forEach(([x, kind]) => {
+    inn.cyl(1.05, 1.2, 0.7, M('#0c121a', 0.25, 0.7), x, 0.16, -1.6, 32);
+    inn.cyl(1.07, 1.07, 0.05, glowMat(kind === 'hover' ? '#b44cff' : '#ff9a2e', 2.6), x, 0.86, -1.6, 32, { cast: false });
+    const glass = inn.cyl(0.95, 0.95, 1.6, new THREE.MeshStandardMaterial({ color: '#cfe8f5', roughness: 0.05, transparent: true, opacity: 0.18, depthWrite: false }), x, 0.88, -1.6, 32, { cast: false, open: true });
+    glass.renderOrder = 5;
+    if (kind === 'hover') hoverModel(inn, x, 1.15, -1.6, 0.5);
+    else jetModel(inn, x, 0.88, -1.6, -0.4);
+    inn.solid(x, -1.6, 1.2, 1.2);
+    inn.sign(`tekno_lbl_${kind}`, kind === 'hover' ? '🛸 UÇAN KAYKAY · 99 💎' : '🎒 JETPACK · 199 💎', 0.26, x, 0.5, -0.38, 0, { color: '#ffffff', bg: '#05080c', border: kind === 'hover' ? '#b44cff' : '#ff9a2e', font: '900 100px Arial, sans-serif', light: false, opaque: true });
+  });
+  for (const sx of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const z = -5.6 + i * 1.3;
+      inn.box(0.9, 2.3, 1.1, M('#0b0f16', 0.4, 0.6), sx * 8.4, 0.16, z);
+      for (let r = 0; r < 6; r++) inn.box(0.02, 0.05, 0.7, glowMat(r % 2 ? '#19e8ff' : '#7cff6b', 2.2), sx * (8.4 - 0.46), 0.5 + r * 0.3, z, { cast: false });
+      inn.solid(sx * 8.4, z, 0.45, 0.55);
+    }
+  }
+  inn.light(0, ROOM.H - 0.5, -1.5, '#9ff3ff', 7, 12);
+  inn.light(-5, ROOM.H - 0.5, 3, '#ff9ae8', 4, 9);
+  inn.light(5, ROOM.H - 0.5, 3, '#9ff3ff', 4, 9);
+  P.base.pool(0, FRONT + 1.8, '#19e8ff', 14, 0.17, 0.5);
+  P.base.light(0, 4.8, FRONT + 2.5, '#9ff3ff', 8, 14);
+  return finish(P, 'tekno', venue, { x: 0, z: FRONT + 1.2 });
 }
 
 // --- BENZİNLİK (arka: market · önde kanopi + pompalar, oyundaki benzinlik mobilyaları) -------
@@ -1604,6 +2051,13 @@ export function buildTaksiVenue(lot) {
   shell(P, { ext: wallExt('beton_duvar', '#f4f1e6'), extH, venue: NEW_VENUES.taksi, doorKey: 'door_cam', vitrine: true, ceil: '#e9e6dc' });
   P.high.box(BW + 1.2, 0.35, BD + 1.2, M('#1d1f24', 0.5, 0.3), 0, extH, RZ);
   P.high.box(BW + 1.22, 0.12, 0.08, glowMat(Y, 2.4), 0, extH + 0.02, FRONT + 0.62, { cast: false });
+  // v228: çatı = görünen saçaklı tabla (eskiden engel kutusu 4,4 m'de bitiyordu: çatıda 0,5 m havada durulup
+  // taşan saçakta "görünmez" kenardan düşülüyordu)
+  const rb = P.high.blocker(BW + 1.2, 2.2, BD + 1.2, 0, extH + 0.35 - 2.2, RZ); // ≥ 1,8 m (çatı listesine girsin)
+  rb.userData.roofOk = true;
+  rb.userData.roofAdd = 0;
+  const sh = P.base.blockers.find((b) => b.userData.venueShell);
+  if (sh) sh.userData.roofAdd = 0.35;
   // dama şeridi (ön cephe, camların üstü)
   for (let i = 0; i < 38; i++) P.high.box(0.5, 0.25, 0.05, M(i % 2 ? '#111111' : Y, 0.5), -BW / 2 + 0.25 + i * 0.5, 3.75, FRONT + 0.04, { cast: false });
   P.high.sign('taksidurak', 'TAKSİ DURAĞI', 0.85, 0, extH + 0.75, FRONT + 0.55, 0, { color: '#111111', bg: Y, glow: Y, font: '900 110px Arial, sans-serif', li: 6, ld: 12 });
@@ -1753,6 +2207,8 @@ export const VENUE_BUILDERS = {
   ev: buildEvVenue,
   liman: buildLimanVenue,
   hastane: buildHastaneVenue,
+  haber: buildHaberVenue, // v228
+  tekno: buildTeknoVenue, // v228 (dağın tepesi: roadside.js › B.tekno)
   benzinlik: buildBenzinlikVenue,
   otogar: (lot) => buildOtogarVenue(lot),
   otogar_kk: (lot) => buildOtogarVenue(lot, { kk: true }),

@@ -85,9 +85,43 @@ export default function ChatTab({ org, d }) {
   const msgs = [...docs].reverse();
   const canWrite = channel === 'genel' || ranked;
 
+  // v228: sohbet hep en alttan açılsın (kanal değişince / ilk açılışta / yeni mesajda). Eskiden sadece mesaj SAYISI
+  // değişince kaydırılıyordu — 60'lık sınır doluyken (Tüm Çeteler) sayı değişmiyor, mesajlar da yüklenip satırlar
+  // (uzun mesaj, rozet) sonradan uzayınca liste yukarıda kalıyordu. Kullanıcı yukarı kaydırdıysa bırakılır.
+  const stickRef = useRef(true);
+  const lastId = docs[0]?.id || '';
   useEffect(() => {
-    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [docs.length, channel]);
+    stickRef.current = true;
+  }, [channel]);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || !stickRef.current) return undefined;
+    const down = () => {
+      if (stickRef.current && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+    };
+    down();
+    const raf = requestAnimationFrame(down);
+    const t = setTimeout(down, 250);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(t);
+    };
+  }, [lastId, docs.length, channel]);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return undefined;
+    const onScroll = () => {
+      stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    // satırlar sonradan uzarsa (yazı tipi, rozet) altta kal
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => stickRef.current && (el.scrollTop = el.scrollHeight)) : null;
+    if (ro) Array.from(el.children).forEach((c) => ro.observe(c));
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      ro?.disconnect();
+    };
+  }, [lastId, channel]);
 
   // Bu kanal görüldü → bildirim noktası söner
   const latestMs = docs[0]?.createdAtMs || 0;

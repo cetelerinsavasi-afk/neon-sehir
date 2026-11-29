@@ -25,6 +25,7 @@ import {
   tradeButtons,
   buyQuote,
   sellQuote,
+  BORSA_UNITS,
 } from '../../../../functions/borsa.js';
 import { setGoldPreview } from '../../../lib/goldPreview';
 import './BorsaApp.css';
@@ -145,7 +146,7 @@ export default function BorsaApp({ selected, onSelect, embed = false }) {
   const { player } = usePlayer();
   const { data: market, ready } = useBorsaMarket();
   const [tab, setTab] = useState('all');
-  const [range, setRange] = useState('d');
+  const [range, setRange] = useState('a'); // v228: hisse açılınca son 7 gün
   const [sheet, setSheet] = useState(false);
   const [busy, setBusy] = useState(null);
   const [toast, setToast] = useState(null);
@@ -161,7 +162,7 @@ export default function BorsaApp({ selected, onSelect, embed = false }) {
   useBackClose(sheet, () => setSheet(false));
   useBackClose(Boolean(coSell), () => setCoSell(null));
   useEffect(() => () => (clearTimeout(toastT.current), clearTimeout(batchT.current)), []);
-  useEffect(() => setRange('d'), [selected]);
+  useEffect(() => setRange('a'), [selected]);
 
   const show = (text, bad = false) => {
     clearTimeout(toastT.current);
@@ -356,13 +357,14 @@ export default function BorsaApp({ selected, onSelect, embed = false }) {
         </div>
         <div className="borsa-bigp">
           <div className="borsa-ab2">
+            {/* v228: 1 hisse alırken ödenen / satarken alınan (komisyon dahil — butonlardaki hesapla aynı) */}
             <div className="al">
-              <small>Anlık fiyat (1 hisse)</small>
-              <b>{fmt(priceNow(co.u))}</b>
+              <small>Alış fiyatı</small>
+              <b>{fmt(buyQuote(co.u, BORSA_UNITS).total)}</b>
             </div>
             <div className="sat">
-              <small>Satılmış hisse</small>
-              <b>{fmtSharesShort(co.u)}</b>
+              <small>Satış fiyatı</small>
+              <b>{co.u > 0 ? fmt(Math.round((sellQuote(co.u, Math.min(BORSA_UNITS, co.u)).net * BORSA_UNITS) / Math.min(BORSA_UNITS, co.u))) : '—'}</b>
             </div>
           </div>
           <Change pct={change24h(co.ch, chartPrice(co.u))} />

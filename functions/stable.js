@@ -48,6 +48,14 @@ export const SKATE = { price: 5000, rentPerMin: 100, slotMs: 60_000, maxAheadMs:
 // kaykayın ömrünün bittiği an (ms); 0 = kaykay yok
 export const skateUntilOf = (u) => (u?.skate ? Number(u.skateUntil) || SKATE.legacyUntil : 0);
 
+// v228 — TEKNOLOJİ ÜSSÜ (isimsiz dağın tepesindeki kule): uçan kaykay ve jetpack zümrütle satılır.
+// Bir kez alınır, süresiz (users/{uid}.gadgets.{tür} = alındığı an). Araç belgesi yok (sadece şehirde).
+export const GADGETS = Object.freeze({
+  hover: { price: 99, label: 'Uçan Kaykay', icon: '🛸' },
+  jet: { price: 199, label: 'Jetpack', icon: '🎒' },
+});
+export const ownsGadget = (u, kind) => Boolean(u?.gadgets?.[kind]);
+
 export function createStable({ db, FieldValue, HttpsError, goldTag, statWrite, newVehicleDoc, dayKey, now = () => Date.now() }) {
   const fail = (code, msg) => {
     throw new HttpsError(code, msg);
@@ -123,5 +131,22 @@ export function createStable({ db, FieldValue, HttpsError, goldTag, statWrite, n
     });
     return { ok: true, price: SKATE.price, until };
   }
-  return { animalBuy, bikeRent, skateRent, skateBuy, ops: { animalBuy, bikeRent, skateRent, skateBuy } };
+  // { kind: 'hover' | 'jet', expect }
+  async function gadgetBuy(uid, p) {
+    const kind = String(p?.kind || '');
+    const g = GADGETS[kind];
+    if (!g) fail('invalid-argument', 'Geçersiz ürün.');
+    if (p?.expect != null && Number(p.expect) !== g.price) fail('aborted', `price-changed:${g.price}`);
+    await db.runTransaction(async (tx) => {
+      const us = await tx.get(userRef(uid));
+      const u = us.data();
+      if (!u) fail('failed-precondition', 'Oyuncu bulunamadı.');
+      if (ownsGadget(u, kind)) fail('already-exists', `${g.label} zaten sende.`);
+      const have = Number(u.emerald || 0);
+      if (have < g.price) fail('failed-precondition', `Yetersiz zümrüt (${have} / ${g.price}).`);
+      tx.update(userRef(uid), { emerald: FieldValue.increment(-g.price), [`gadgets.${kind}`]: now() });
+    });
+    return { ok: true, kind, price: g.price };
+  }
+  return { animalBuy, bikeRent, skateRent, skateBuy, gadgetBuy, ops: { animalBuy, bikeRent, skateRent, skateBuy, gadgetBuy } };
 }
