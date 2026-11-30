@@ -2282,6 +2282,7 @@ export function buildVehicle(id, mods = null) {
   const n = Number(id);
   const v = buildFromConfig(vehicleConfig(n, mods));
   v.catalogId = n;
+  if (v.root?.userData) v.root.userData.noSleep = true; // v233: araç kökü hiç uyumaz (şehir motoru)
   v.kind = modProfile(n);
   v.horn = sanitizeMods(n, mods).horn || 'standart'; // v162: modifiyeli korna
   if (VEHICLE_CATALOG[n]) v.def = { ...v.def, name: VEHICLE_CATALOG[n].name };

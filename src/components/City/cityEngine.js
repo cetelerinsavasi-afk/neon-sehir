@@ -38,7 +38,9 @@ import { VENUES as GAME_VENUES } from '../../../functions/venueLayouts.js';
 import { isPhotoNpc } from '../../../functions/storyNpcs.js'; // v168.1
 import { installExtras, makeSkateBoard, poseSkater, shotGadget, disposeGadget } from './cityExtras.js'; // v219: helikopter, toplar, kaykay, çatılar, spor salonu 2. kat
 import { pistOffAsphalt, PIST_SPOTS } from './world/pistPlan.js';
-import { createFarProxy } from './farProxy.js'; // v232: uzak şehir katmanı (düşük ayrıntılı silüet)
+import { createFarProxy } from './farProxy.js';
+import { createTexPark, warmAll as warmParkedTex } from './texPark.js'; // v233: uzak dokular bellekte sıkıştırılmış bekler
+import { createMatrixSleep } from './matrixSleep.js'; // v233: hareketsiz nesnelerin konum hesabı durur // v232: uzak şehir katmanı (düşük ayrıntılı silüet)
 import { streamSupported, packable, packGeometry, unpackGeometry, hotRange, coldRange } from './chunkStream.js'; // v227: bölge akışı (bellek) // v219: pistte asfalt dışı (çim) yavaşlatır · pist girişi
 
 const IS_ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
@@ -458,6 +460,7 @@ class Fig {
     this.isSelf = isSelf;
     this.npc = npc;
     this.group = new THREE.Group();
+    this.group.userData.noSleep = true; // v233: hareketli kök hiç uyumaz (uzakta da gecikmesiz)
     this.mat = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.35, toneMapped: false, side: THREE.DoubleSide });
     this.plane = new THREE.Mesh(new THREE.PlaneGeometry(AV_PLANE_W, AV_PLANE_H), this.mat);
     this.plane.position.y = AV_PLANE_H / 2 - AV_FEET;
@@ -886,6 +889,8 @@ const rW = (v) => v?.room?.hw ?? VROOM.W / 2;
 const rD = (v) => v?.room?.hd ?? VROOM.D / 2;
 const rH = (v) => v?.room?.h ?? VROOM.H;
 export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 'Sen', spawn = 'ev', onInteract, onTick, onReady, onEvent, onPlayerTap, snapshot = false, world = null, guest = false, cityAction = null, skateState = null, sharedNet = null, admin = false, stream = false, gadgets = null } = {}) {
+  // v233: dokular motorlar arasında ortak (kit önbelleği) — önceki motorun park ettiği dokular açılır
+  warmParkedTex().catch(() => {});
   let extras = null; // v219: cityExtras.js (helikopter, toplar, kaykay…)
   // snapshot: ekran dışı, döngüsüz motor — sadece paylaşılan şehir fotoğraflarını çizer (CityPhoto)
   // v147.1: telefonda logaritmik derinlik KAPALI (GPU'nun erken derinlik testini bozuyor → çok yavaş)
@@ -6633,6 +6638,75 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
 
   let impFrame = 0;
   let dbgFC = null; // DEV: serbest kamera (önizleme ekran görüntüleri)
+  // --- v233 UYUYAN NESNELER (bkz. matrixSleep.js) ---------------------------------------------
+  // Her çizimden HEMEN önce: kıpırdayan uyuyan nesne aynı karede uyanır (görüntü birebir aynı kalır)
+  let msleep = null;
+  let msScanAt = 0;
+  let msPruneAt = 0;
+  function sleepSync() {
+    if (!msleep) return;
+    const now = performance.now();
+    try {
+      if (view2d()) msleep.tick(camTarget.x, camTarget.z);
+      else msleep.tick(self.x, self.z);
+      if (now - msScanAt > 2000) {
+        msScanAt = now;
+        msleep.scan();
+      }
+      if (now - msPruneAt > 1000) {
+        msPruneAt = now;
+        msleep.prune();
+      }
+    } catch (err) {
+      // beklenmedik hata: uyku kapanır, her şey eski hâline döner
+      console.warn('[uyku] kapatıldı:', err);
+      try {
+        msleep.dispose();
+      } catch {
+        /* yoksay */
+      }
+      msleep = null;
+      scene.matrixAutoUpdate = true;
+    }
+  }
+  function sleepStart() {
+    if (msleep || snapshot || !stream || ST.dead) return;
+    try {
+      if (localStorage.getItem('neon.noSleep') === '1') return;
+    } catch {
+      /* yoksay */
+    }
+    try {
+      // sahnenin kökü hiç hareket etmez: her karede kendini "değişti" sayıp BÜTÜN ağacı zorla yeniden
+      // hesaplatmasın (three.js varsayılanı) — bu yapılmazsa uyku hiçbir şey kazandırmaz
+      scene.matrixAutoUpdate = false;
+      scene.updateMatrix();
+      scene.updateMatrixWorld(true);
+      msleep = createMatrixSleep(scene);
+      msleep.scan();
+      msScanAt = performance.now();
+    } catch (err) {
+      console.warn('[uyku] başlatılamadı:', err);
+      msleep = null;
+    }
+  }
+  // --- v233 DOKU PARK ALANI (bkz. texPark.js) -------------------------------------------------
+  let texPark = null;
+  function texParkStart() {
+    if (texPark || snapshot || !stream || ST.dead) return;
+    try {
+      const roots = new Set([cityMergedRoot, W.mergedOuter].filter(Boolean));
+      for (const c of cullItems) if (c.o?.isMesh && (roots.has(c.o.parent) || roots.has(c.par))) c.o.userData.mchunk = true;
+      texPark = createTexPark(scene, cullItems, (o) => Boolean(o.userData?.mchunk), renderer);
+    } catch (err) {
+      console.warn('[doku park] başlatılamadı:', err);
+      texPark = null;
+    }
+  }
+  function renderScene(cam) {
+    sleepSync();
+    renderer.render(scene, cam);
+  }
   function render() {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -6648,7 +6722,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       camera.position.set(dbgFC[0], dbgFC[1], dbgFC[2]);
       camera.lookAt(dbgFC[3], dbgFC[4], dbgFC[5]);
     }
-    renderer.render(scene, camera);
+    renderScene(camera);
     // etiketler
     const figs = [me, ...npcs];
     remotes.forEach((r) => figs.push(r.fig));
@@ -6790,6 +6864,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         pendingShow.push(c);
         continue;
       }
+      if (vis && c.gone && texPark && !texPark.ready(c)) vis = false; // v233: dokusu açılınca (bir-iki kare)
       c.o.visible = vis;
       // v157.1 — ekran kartı belleği: uzun süre görünmeyen parçanın GPU kopyası bırakılır
       // (CPU'daki veri kalır; tekrar görününce three.js kendisi yeniden yükler). Eskiden gezdikçe
@@ -6814,6 +6889,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       for (let i = 0; i < pendingShow.length; i++) {
         const c = pendingShow[i];
         if (i > 0 && (i >= STREAM_BUDGET * 2 || bytes >= SHOW_BYTES)) break; // sıradakiler bir sonraki turda (≈0,2 sn)
+        if (texPark && !texPark.ready(c)) continue; // v233: dokusu açılıyor — sonraki turda (silüet yerini tutar)
         c.o.visible = true;
         c.hidT = 0;
         c.gone = false;
@@ -6839,6 +6915,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       evict.forEach((c) => evictGpu(c.o, liveTex));
     }
     streamTick(cx0, cz0, now, outside); // v227: bölge akışı
+    texPark?.tick(paused); // v233: uzak dokular park edilir
     scene.fog.near = Math.min(view * 0.6 * fogK, view);
     scene.fog.far = pvw + 20;
     if (Math.abs(camera.far - (pvw + 60)) > 1) {
@@ -7164,6 +7241,8 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       first = false;
       requestAnimationFrame(() => onReady?.());
       loop();
+      setTimeout(sleepStart, 2500); // v233: uyuyan nesneler (açılış işleri bitince)
+      setTimeout(texParkStart, 15000); // v233: doku park alanı (açılış sakinleşince)
       setTimeout(proxyBuildStart, 1200); // v232: uzak şehir silüeti — oyun açıldıktan sonra, boşta, parça parça
     };
     let pre = null;
@@ -7353,6 +7432,21 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         if (Number.isFinite(cpx) && Number.isFinite(cpz) && Math.hypot(cpx - px, cpz - pz) > 30) await streamEnsure(cpx, cpz, R);
       } catch {
         /* açılamayan parça olursa fotoğraf yine çizilir */
+      }
+    }
+    // v233: fotoğrafın yerindeki park edilmiş dokular açılır
+    if (texPark) {
+      try {
+        const p0 = att?.people?.[0];
+        const px = Number(p0?.x ?? att?.cam?.px);
+        const pz = Number(p0?.z ?? att?.cam?.pz);
+        const R = Math.max(CITY_TIERS[tier].view, OUTER_VIEW[tier] || 300) + 60;
+        if (Number.isFinite(px) && Number.isFinite(pz)) await texPark.ensureNear(px, pz, R);
+        const cpx = Number(att?.cam?.px);
+        const cpz = Number(att?.cam?.pz);
+        if (Number.isFinite(cpx) && Number.isFinite(cpz)) await texPark.ensureNear(cpx, cpz, R);
+      } catch {
+        /* açılamayan doku olursa fotoğraf yine çizilir */
       }
     }
     const tmpFigs = [];
@@ -7682,7 +7776,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         f.update(0, camera, now);
       });
       if (fbBall) fbBall.visible = true;
-      renderer.render(scene, camera);
+      renderScene(camera);
       const c2 = document.createElement('canvas');
       c2.width = w;
       c2.height = h;
@@ -7742,7 +7836,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         const now2 = performance.now();
         npcs.forEach((n) => n.update(0, camera, now2));
         try {
-          renderer.render(scene, camera);
+          renderScene(camera);
         } catch {
           /* yoksay */
         }
@@ -7782,7 +7876,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
             c.lookAt(look);
             c.updateMatrixWorld();
             c.updateProjectionMatrix();
-            renderer.render(scene, c);
+            renderScene(c);
           }
         },
       });
@@ -7895,7 +7989,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     selfPos: () => ({ x: self.x, z: self.z }),
     getPerf: () => ({ tier, name: CITY_TIERS[tier].name, dpr: renderer.getPixelRatio(), drs }),
     // v158: önizleme / hata ayıklama (performans ölçümü)
-    dbg: () => ({ renderer, scene, camera, W, carBlocked: (x, z, r = 1) => carBlockedAt(x, z, r), info: { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, texs: renderer.info.memory.textures, progs: renderer.info.programs?.length } }),
+    dbg: () => ({ renderer, scene, camera, W, msleep, texPark, carBlocked: (x, z, r = 1) => carBlockedAt(x, z, r), info: { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, texs: renderer.info.memory.textures, progs: renderer.info.programs?.length } }),
     setPerfTier: (v) => setTier(clamp(Math.round(v), 0, CITY_TIERS.length - 1), performance.now()),
     setView(v) {
       view = v;
@@ -8242,10 +8336,10 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         c.updateProjectionMatrix();
         const pr = renderer.getPixelRatio();
         renderer.setViewport(0, 0, vw / pr, vh / pr);
-        renderer.render(scene, c);
+        renderScene(c);
         target.getContext('2d').drawImage(canvas, 0, ch - vh, vw, vh, 0, 0, target.width, target.height);
         renderer.setViewport(0, 0, cw / pr, ch / pr);
-        renderer.render(scene, camera);
+        renderScene(camera);
         return true;
       } catch {
         return false;
@@ -8944,6 +9038,12 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       engineGone = true;
       ST.dead = true; // v227: süren açma / sıkıştırma işleri sonuçlarını bırakır
       clearTimeout(proxyTimer); // v232
+      try {
+        msleep?.dispose(); // v233
+      } catch {
+        /* yoksay */
+      }
+      msleep = null;
       try {
         proxy?.dispose();
       } catch {

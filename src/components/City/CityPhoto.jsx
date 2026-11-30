@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getCachedPhoto, putCachedPhoto, photoKey, whenVisible, runPhotoJob, registerPhotoReleaser, IS_MOBILE_DEVICE } from '../../lib/photoCache';
 import { releaseSharedRenderer } from '../HouseScreen/sharedRenderer.js'; // v191
 import { createCityEngine } from './cityEngine.js';
+import { warmAll as warmParkedTex } from './texPark.js'; // v233
 import { prepareCityWorld } from './world/outerWorld.js';
 import { getLiveCityEngine, onLiveCityChange } from './cityPhotoHub.js';
 import { drawPhotoOverlay, ensureOverlayFonts, PHOTO_ASPECT } from '../../../functions/photoOverlay.js';
@@ -105,6 +106,7 @@ function render(att, key) {
       if (att.sq && att.vert) cam = cropCam(cropCam(att.cam || {}, a, PHOTO_ASPECT), PHOTO_ASPECT, 1);
       const eng = await engine();
       try {
+        if (eng === off) await warmParkedTex(); // v233: canlı şehrin park ettiği (ortak) dokular açılsın
         const url = await eng.renderAtt({ ...att, cam }, w, h);
         if (!att.overlay) return url;
         await ensureOverlayFonts();

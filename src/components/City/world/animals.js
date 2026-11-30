@@ -435,6 +435,7 @@ export class Animals {
     const root = new THREE.Group();
     root.add(b.g);
     if (opts.scale) b.g.scale.setScalar(opts.scale);
+    root.userData.noSleep = true; // v233: dolaşan hayvan kökü hiç uyumaz (uzakta da gecikmesiz)
     this.scene.add(root);
     const a = { kind, K, ...b, root, x, z, yaw: this.rnd() * PI * 2, region, state: 'idle', t: this.rnd() * 4, tx: x, tz: z, ph: this.rnd() * 10, home: { x, z }, homeR: opts.homeR || K.wander * 2.2, sp: 0 };
     a.y = region.y(x, z);
