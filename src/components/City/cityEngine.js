@@ -7809,6 +7809,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     },
     pause() {
       paused = true;
+      extras?.pause?.(); // v231: indiğim helikopterin kilidi bırakılır
       // v225: arka plana geçerken çökme kaydına "arka planda" işareti (işletim sistemi arka planda kapatırsa çökme sayılmasın)
       try {
         const m = JSON.parse(localStorage.getItem('neon.mem') || 'null');

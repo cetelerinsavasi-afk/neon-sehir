@@ -917,10 +917,18 @@ export function installExtras(ctx) {
   const HN = { node: null, mine: !1, saveT: 0, unsub: null, resetT: 0 };
   const PAX = { on: !1, seat: 0 };
   const paxCount = () => [1, 2, 3].filter((k) => HN.node?.[`s${k}`]).length;
+  // v231 — ESKİMİŞ KİLİT: pilot inip hemen telefonu açınca / bir mekâna-eve girince / uygulamayı arka plana
+  // atınca şehir motoru duruyor, rotor hiç durmadığı için kilit bırakılmıyordu → herkes için helikopter
+  // "havada, başkası kullanıyor" sayılıyor, 🚁 Helikoptere bin hiç çıkmıyordu (pilot oyundan çıkana kadar).
+  // Pilot kilitliyken konumunu 8 sn'de bir yazar; 2 dakikadır yazmayan kilit sahipsiz sayılır (kurallarla aynı).
+  const HSTALE = 125000; // kural 120 sn (saat farkına 5 sn pay)
+  const staleBy = (nd) => Boolean(nd?.by && nd.by !== ctx.uid && NET.now() - (Number(nd.t) || 0) > HSTALE);
+  const otherPilot = (nd) => Boolean(nd?.by && nd.by !== ctx.uid && !staleBy(nd));
   const heliClaim = () =>
     NET.tx(`city/heli`, (cur) => {
-      if (cur?.by && cur.by !== ctx.uid) return undefined;
-      return { ...(cur || {}), by: ctx.uid, t: NET.TS() };
+      if (otherPilot(cur)) return undefined;
+      // sahipsiz kalmış kilidi devralırken eski yolcu koltukları da boşalır
+      return { ...(cur || {}), ...(staleBy(cur) ? { s1: ``, s2: ``, s3: `` } : {}), by: ctx.uid, t: NET.TS() };
     }).then((ok) => {
       if (ok) {
         HN.mine = !0;
@@ -946,7 +954,15 @@ export function installExtras(ctx) {
     const nd = HN.node;
     if (nd?.by && nd.by !== ctx.uid) {
       const st = parseHl(ctx.remoteRec(nd.by)?.hl);
-      if (st) return st;
+      if (st && !staleBy(nd)) return st;
+      // v231: sahipsiz kalmış kilit → helikopter son kaydedilen yerin altındaki zeminde park etmiş görünür
+      if (staleBy(nd) && Number.isFinite(nd.x) && Number.isFinite(nd.z)) {
+        let y = padY();
+        try {
+          y = floorAt(nd.x, nd.z, Number.isFinite(nd.y) ? nd.y : padY()).y;
+        } catch {}
+        return { x: nd.x, y, z: nd.z, yaw: Number.isFinite(nd.yw) ? nd.yw : HOME.yaw, pit: 0, rol: 0, rpm: 0, gnd: !0, w: 0 };
+      }
     }
     if (nd && Number.isFinite(nd.x) && Number.isFinite(nd.z)) return { x: nd.x, y: Number.isFinite(nd.y) ? nd.y : padY(), z: nd.z, yaw: Number.isFinite(nd.yw) ? nd.yw : HOME.yaw, pit: 0, rol: 0, rpm: nd.by ? 1 : 0, gnd: !nd.by, w: 0 };
     return { x: HOME.x, y: padY(), z: HOME.z, yaw: HOME.yaw, pit: 0, rol: 0, rpm: 0, gnd: !0, w: 0 };
@@ -967,12 +983,13 @@ export function installExtras(ctx) {
     if (HN.resetT > 0) return;
     HN.resetT = 15;
     const nd = HN.node;
-    if (!nd || nd.by || !Number.isFinite(nd.x)) return;
-    if (Math.hypot(nd.x - HOME.x, nd.z - HOME.z) < 3) return;
+    ui(); // v231: kilidin eskiyip eskimediği zamanla değişir (düğme durumu tazelenir)
+    if (!nd || otherPilot(nd) || nd.by === ctx.uid || !Number.isFinite(nd.x)) return;
+    if (Math.hypot(nd.x - HOME.x, nd.z - HOME.z) < 3 && !nd.by) return;
     if (NET.now() - (Number(nd.t) || 0) < 600000) return;
     NET.tx(`city/heli`, (cur) => {
-      if (!cur || cur.by || NET.now() - (Number(cur.t) || 0) < 600000) return undefined;
-      return { ...cur, x: HOME.x, y: padY(), z: HOME.z, yw: HOME.yaw, t: NET.TS(), s1: ``, s2: ``, s3: `` };
+      if (!cur || otherPilot(cur) || cur.by === ctx.uid || NET.now() - (Number(cur.t) || 0) < 600000) return undefined;
+      return { ...cur, by: ``, x: HOME.x, y: padY(), z: HOME.z, yw: HOME.yaw, t: NET.TS(), s1: ``, s2: ``, s3: `` };
     });
   };
   // yolcu koltukları (1-3): helikopter yerdeyken binilir; uçarken inilirse atlanır (pilottaki gibi)
@@ -1768,7 +1785,7 @@ export function installExtras(ctx) {
     show(xBtn, HX.on || PAX.on);
     joyShow(HX.on || SK.on || GX.on);
     show(pr, HX.on || (GX.on && GX.kind === `jet`)); // v225: jetpack de YÜKSEL / ALÇAL
-    const other = HN.node?.by && HN.node.by !== ctx.uid;
+    const other = otherPilot(HN.node); // v231: eskimiş kilit "başkası" sayılmaz
     bBtn.textContent = other ? (H.gnd ? `🚁 Yolcu ol` : `🚁 Helikopter havada`) : `🚁 Helikoptere bin`;
     show(bBtn, !HX.on && !PAX.on && HX.near && (!other || H.gnd));
   };
@@ -1793,7 +1810,7 @@ export function installExtras(ctx) {
       return;
     }
     const nd = HN.node;
-    if (nd?.by && nd.by !== ctx.uid) {
+    if (otherPilot(nd)) {
       // pilot var → yolcu ol
       paxBoard();
       return;
@@ -3687,6 +3704,12 @@ export function installExtras(ctx) {
     busy: NX_busy,
     noVenue: NX_noVenue,
     reset: NX_reset,
+    // v231: şehir durunca (telefon, mekân / ev / karargah, arka plan) indiğim helikopterin kilidini hemen bırak
+    pause: () => {
+      try {
+        if (HN.mine && !HX.on && !paxCount() && H.gnd && !H.auto && !H.wreck) heliRelease();
+      } catch {}
+    },
   };
 
 }
