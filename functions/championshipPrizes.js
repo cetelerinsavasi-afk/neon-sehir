@@ -42,10 +42,11 @@ export const CHAMP_V2_MIGRATE_UNTIL = '2026-11-02';
 export const CHAMP_BOARD_SHOW = 10;
 
 // [üst sınır (ms, HARİÇ), ödül] — v196 tablosu (kullanıcı): 25 sn altı 500.000 … 60 sn'ye kadar (dahil) 2.500
+// v230 (kullanıcı): en büyük 4 ödül düştü → 400.000 / 300.000 / 200.000 / 150.000 (gerisi aynı)
 // NOT: 40–45 sn kullanıcı listesinde "1.000" yazıyordu; yazım hatası — 10.000 (kullanıcı onayladı).
 export const CHAMP_PRIZE_TIERS = [
-  [25000, 500000],
-  [26000, 350000],
+  [25000, 400000],
+  [26000, 300000],
   [27000, 200000],
   [28000, 150000],
   [29000, 100000],
@@ -62,7 +63,7 @@ export const CHAMP_PRIZE_TIERS = [
 // v130 — "Üstün Cabrio şampiyonu" başarısı: Üstün Cabrio (katalog 10) ile 250.000 ya da
 // 400.000 altınlık ödül (pisti 26 sn'nin altında bitirmek)
 export const CABRIO_CATALOG_ID = 10;
-export const CABRIO_ACH_MIN_PRIZE = 350000; // v196: 26 sn altı ödülü
+export const CABRIO_ACH_MIN_PRIZE = 300000; // v196: 26 sn altı ödülü (v230: 300.000)
 export const earnsCabrioAchievement = (catalogId, prize) => Number(catalogId) === CABRIO_CATALOG_ID && Number(prize) >= CABRIO_ACH_MIN_PRIZE;
 
 export function championshipTimePrize(ms) {

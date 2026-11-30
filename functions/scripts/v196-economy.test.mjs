@@ -159,7 +159,8 @@ test('sabit fiyatlar: salon 1.000, depo 2.000 (güvenli satış 2.500 kalır), s
 
 test('Borsa: 8 mekân hissesi; v202 toplarken hisse vergisi YOK; hediye hisse sınırı aşar ama hata yok', () => {
   const ids = BORSA_COS.filter((c) => c.kind === 'mekan').map((c) => c.id);
-  assert.deepEqual(ids.sort(), Object.values(VENUE_CO_ID).sort());
+  // v230: Cafe ve Bar hisseleri kalktı
+  assert.deepEqual(ids.sort(), Object.values(VENUE_CO_ID).filter((id) => id !== VENUE_CO_ID.cafe && id !== VENUE_CO_ID.bar).sort());
   assert.equal(collectTaxFrac({ [VENUE_CO_ID.bar]: 100 }, 0.1), 0);
   assert.equal(collectTaxFrac({ simitci: 100 }, 0.1), 0);
   assert.equal(collectTaxFrac({ [VENUE_CO_ID.bar]: 50, simitci: 50 }, 0.1), 0);

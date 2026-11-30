@@ -32,11 +32,11 @@ test('seyyar: 6 tezgâh tek hisse; kurye payı eski koduyla yazılır (birleşik
   assert.equal(borsaCompanyStatKey('kofteci'), 'hs_kf');
 });
 
-test('cafe / bar hisseleri: alım kapalı, piyasada kalmayınca listeden kalkar', () => {
-  assert.ok(isClosedCo('mk_cafe') && isClosedCo('mk_bar') && !isClosedCo('mk_spor'));
+test('cafe / bar hisseleri (v230: tamamen kalktı): listede yok, alınamaz', () => {
+  assert.ok(!isClosedCo('mk_spor'));
   const ids = (m) => sortCos(m).map((c) => c.id);
   assert.ok(!ids({ v: 2, co: {} }).includes('mk_cafe'));
-  assert.ok(ids({ v: 2, co: { mk_bar: { u: 5 } } }).includes('mk_bar'));
+  assert.ok(!ids({ v: 2, co: { mk_bar: { u: 5 } } }).includes('mk_bar'));
 });
 
 test('görünüm dükkânı: her değişiklik ücretli, 100–10.000; başka dükkânın alanı satılmaz', () => {

@@ -100,8 +100,12 @@ export const BORSA_COS = [
   { id: 'taksi', sk: 'tk', name: 'Taksi Durağı', kind: 'sirket' },
   // v196 — oyunun mekânları: gelir = brüt − %50 masraf − belediye vergisi (business.recordGameIncomeTx).
   // v201: toplarken hisse gelir vergisi her hissede (mekân dahil) kesilir.
-  ...VENUE_SHARE_TYPES.map((t) => ({ id: VENUE_CO_ID[t], sk: VENUE_CO_SK[t], name: VENUE_CO_NAME[t], kind: 'mekan', venueType: t, ...(VENUE_SHARE_CLOSED.includes(t) ? { closed: true } : {}) })),
+  // v230: Cafe ve Bar hisseleri OYUNDAN KALKTI (VENUE_SHARE_CLOSED) — bkz. REMOVED_COS / closeRemovedCos
+  ...VENUE_SHARE_TYPES.filter((t) => !VENUE_SHARE_CLOSED.includes(t)).map((t) => ({ id: VENUE_CO_ID[t], sk: VENUE_CO_SK[t], name: VENUE_CO_NAME[t], kind: 'mekan', venueType: t })),
 ];
+// v230 — kaldırılan hisseler (tek seferlik ödeme: toplam değer / hisse sayısı, sonra piyasadan silinir)
+export const REMOVED_COS = VENUE_SHARE_CLOSED.map((t) => ({ id: VENUE_CO_ID[t], name: VENUE_CO_NAME[t] }));
+export const REMOVED_CO_IDS = REMOVED_COS.map((c) => c.id);
 // v219: kapanan hisse (alım yok, satış serbest; piyasada 0 kalınca listeden kalkar)
 export const isClosedCo = (id) => Boolean(BORSA_CO_BY_ID[id]?.closed);
 // v202: Hisse Senedi Gelir Vergisi KALKTI — hisse geliri toplanırken vergi kesilmez (borç payı sürer).
@@ -530,6 +534,55 @@ export function planSeyyarMerge(holders, market) {
 }
 
 // =============================================================================
+// v230 — CAFE / BAR HİSSELERİNİN KALDIRILMASI (tek seferlik, saf hesap)
+// -----------------------------------------------------------------------------
+// Hissenin toplam değeri = herkes sırayla satsa piyasadan çıkacak tutarın tamamı (komisyonsuz):
+//   T = sellBaseU(S, S). Hisse başı = T / S → oyuncuya: elindeki birim × T / S (aşağı yuvarlanır,
+//   toplam T'yi aşmaz). Kimse "önce satan kazanır" avantajı almaz.
+// Biriken (toplanmamış) gelir de ödenir: toplamadaki gibi borcu varsa yarısı borca. Hisse parası
+// borca gitmez (satıştaki kural).
+// =============================================================================
+export function removedPlanOf(market) {
+  const out = {};
+  for (const { id } of REMOVED_COS) {
+    const S = coState(market, id).u;
+    out[id] = { S, T: S > 0 ? sellBaseU(S, S).toString() : '0' };
+  }
+  return out;
+}
+export function removedPayout(user, market, plan, debt = 0) {
+  const dd = market?.distDay ?? null;
+  const lines = [];
+  let sale = 0;
+  let cost = 0;
+  let incQ = 0n;
+  for (const { id, name } of REMOVED_COS) {
+    if (!user?.borsa?.[id]) continue;
+    const h = settle(holdState(user, id), coState(market, id), dd);
+    const P = plan?.[id] || { S: 0, T: '0' };
+    const S = big(P.S);
+    const u = BigInt(Math.max(0, h.u));
+    const pay = S > 0n && u > 0n ? toSafe(((u > S ? S : u) * big(P.T)) / S) : 0;
+    sale += pay;
+    cost += h.u > 0 ? h.c : 0;
+    incQ += h.pq;
+    lines.push({ id, name, u: h.u, pay });
+  }
+  const inc = toSafe(incQ / BORSA_Q);
+  const r = splitCollect(inc, 0, debt);
+  return { lines, sale, cost, inc: r.gross, toDebt: r.toDebt, incPay: r.pay, total: sale + r.pay };
+}
+export function removedSmsText(p) {
+  const fmt = (n) => Math.round(Number(n) || 0).toLocaleString('tr-TR');
+  const held = p.lines.filter((l) => l.u > 0);
+  const names = held.map((l) => `${fmtShares(l.u)} ${l.name}`).join(' + ');
+  const parts = ['Cafe ve Bar hisseleri oyundan kalktı.'];
+  if (held.length) parts.push(`Elindeki ${names} hissen için ${fmt(p.sale)} altın ödendi.`);
+  if (p.inc > 0) parts.push(`Biriken ${fmt(p.inc)} altın gelirin de ödendi${p.toDebt ? ` (${fmt(p.toDebt)} altını borcuna)` : ''}.`);
+  return `📈 Neon Borsa: ${parts.join(' ')} Toplam ${fmt(p.total)} altın hesabına geçti.`;
+}
+
+// =============================================================================
 // Sunucu
 // =============================================================================
 // deps: { db, FieldValue, HttpsError, goldTag, stateWrite, taxFrac: () => oran (0..1),
@@ -676,6 +729,98 @@ export function createBorsa({ db, FieldValue, HttpsError, goldTag, stateWrite, t
     });
     await publish({ [SEYYAR_CO_ID]: P.S });
     log.log?.('borsa: seyyar satıcı hisseleri birleştirildi');
+    return true;
+  }
+
+  // ---- v230: Cafe / Bar hisselerini kapat (tek seferlik) ------------------------
+  // borsa/kafeBarKapanis: { st: 'yapiliyor'|'hazir'|'bitti', at, plan: { <co>: { S, T } } }
+  // Plan (hisse başı değer) bir kez hesaplanıp saklanır. Her oyuncu KENDİ işleminde ödenir ve
+  // cafe/bar alanları aynı yazmada silinir → yarıda kalıp tekrar çalışsa bile kimse iki kez
+  // ödenmez. Herkes bitince piyasa belgesinden iki hisse silinir ve bayrak konur.
+  const closeRef = () => db.doc('borsa/kafeBarKapanis');
+  async function closeRemovedCos() {
+    const t = now();
+    const m0 = (await marketRef().get()).data() || null;
+    if (!m0 || m0.kafeBarKapandi) return true;
+    if (!REMOVED_CO_IDS.some((id) => m0.co?.[id])) {
+      await marketRef().set({ kafeBarKapandi: t }, { merge: true });
+      return true;
+    }
+    const go = await db.runTransaction(async (tx) => {
+      const ps = await tx.get(closeRef());
+      const p = ps.data() || null;
+      if (p?.st === 'bitti') return null;
+      if (p?.st === 'yapiliyor' && t - Number(p.at || 0) < 9 * 60_000) return null;
+      tx.set(closeRef(), { st: 'yapiliyor', at: t, plan: p?.plan || removedPlanOf(m0) });
+      return true;
+    });
+    if (!go) return false;
+    const plan = (await closeRef().get()).data()?.plan || {};
+    // hissedarlar (alanı olan herkes; biriken geliri kalanlar da)
+    const uids = new Set();
+    for (const id of REMOVED_CO_IDS) {
+      let last = null;
+      for (;;) {
+        let q = db.collection('users').orderBy(`borsa.${id}`).limit(500);
+        if (last) q = q.startAfter(last);
+        const snap = await q.get();
+        snap.docs.forEach((d) => uids.add(d.id));
+        if (snap.size < 500) break;
+        last = snap.docs[snap.docs.length - 1];
+      }
+    }
+    let paid = 0;
+    let errors = 0;
+    for (const uid of uids) {
+      try {
+        const ok = await db.runTransaction(async (tx) => {
+          const [uSnap, mSnap] = await Promise.all([tx.get(userRef(uid)), tx.get(marketRef())]);
+          const user = uSnap.data();
+          if (!user || !REMOVED_CO_IDS.some((id) => user.borsa?.[id])) return false;
+          const market = mSnap.data() || {};
+          const p = removedPayout(user, market, plan, user.debtToState);
+          const up = {};
+          REMOVED_CO_IDS.forEach((id) => (up[`borsa.${id}`] = FieldValue.delete()));
+          if (!hasAny(user)) up.borsaSon = FieldValue.delete(); // başka hissesi yoksa 20 gün sayacı da kalkar
+          if (p.total > 0) {
+            up.gold = FieldValue.increment(p.total);
+            up.goldTag = goldTag('borsa', { borsaKz: p.sale - p.cost, borsaGelir: p.incPay });
+          }
+          if (p.toDebt) up.debtToState = FieldValue.increment(-p.toDebt);
+          tx.update(userRef(uid), up);
+          if (p.total > 0 || p.toDebt > 0)
+            tx.set(userRef(uid).collection('messages').doc(), { text: removedSmsText(p), createdAt: FieldValue.serverTimestamp(), read: false, type: 'borsa_tasfiye' });
+          return true;
+        });
+        if (ok) paid++;
+      } catch (err) {
+        errors++;
+        log.error?.(`borsa cafe/bar kapanış ${uid}`, err?.message || err);
+      }
+    }
+    if (errors) {
+      // kalanlar bir sonraki saat başı (ödenenler alanları silindiği için tekrar ödenmez)
+      await closeRef().set({ st: 'hazir', at: now() }, { merge: true });
+      log.error?.(`borsa: cafe/bar kapanışı ${errors} oyuncuda kaldı, saat başı tekrar denenecek`);
+      return false;
+    }
+    await db.runTransaction(async (tx) => {
+      const mSnap = await tx.get(marketRef());
+      if (mSnap.data()?.kafeBarKapandi) return;
+      const patch = { co: {}, kafeBarKapandi: t, updatedAtMs: t };
+      REMOVED_CO_IDS.forEach((id) => (patch.co[id] = FieldValue.delete()));
+      tx.set(marketRef(), patch, { merge: true });
+      tx.set(closeRef(), { st: 'bitti', at: t, paid }, { merge: true });
+    });
+    try {
+      if (rtdb) {
+        const r = await rtdb();
+        await r.ref(BORSA_RTDB_PATH).update(Object.fromEntries(REMOVED_CO_IDS.map((id) => [id, null])));
+      }
+    } catch (err) {
+      log.error?.('borsa fiyat yayını (cafe/bar silme)', err?.message || err);
+    }
+    log.log?.(`borsa: cafe/bar hisseleri kapandı — ${paid} oyuncuya ödendi`);
     return true;
   }
 
@@ -871,6 +1016,12 @@ export function createBorsa({ db, FieldValue, HttpsError, goldTag, stateWrite, t
   async function hourly() {
     // v219: seyyar birleştirmesi bitmeden dağıtım / grafik yapılmaz (gelir sahipsiz sanılmasın)
     if (!(await mergeSeyyar())) return { distributed: [], waiting: 'seyyar' };
+    // v230: cafe/bar ödemesi bitmeden 20 gün tasfiyesi (borsa alanını tümden siler) çalışmasın.
+    // Gelir dağıtımı beklemez (cafe/bar'ın geliri yok).
+    const kafeBarOk = await closeRemovedCos().catch((err) => {
+      log.error?.('borsa cafe/bar kapanış', err);
+      return false;
+    });
     const t = now();
     const today = dayKey(t);
     const yday = addDayKey(today, -1);
@@ -946,7 +1097,7 @@ export function createBorsa({ db, FieldValue, HttpsError, goldTag, stateWrite, t
     delete res.cos;
     if (res.distributed.length) {
       log.log?.(`borsa: ${res.distributed.join(', ')} geliri dağıtıldı`);
-      await sweepIdle().catch((err) => log.error?.('borsa 20 gün', err));
+      if (kafeBarOk) await sweepIdle().catch((err) => log.error?.('borsa 20 gün', err));
     }
     return res;
   }
@@ -1049,5 +1200,5 @@ export function createBorsa({ db, FieldValue, HttpsError, goldTag, stateWrite, t
     return sharesOf(res.units);
   }
 
-  return { trade, sellAll, collect, hourly, sweepIdle, liquidate, releaseForDeletion, incomesOf, publish, mergeSeyyar };
+  return { trade, sellAll, collect, hourly, sweepIdle, liquidate, releaseForDeletion, incomesOf, publish, mergeSeyyar, closeRemovedCos };
 }

@@ -9,7 +9,9 @@ import { msUntilIstanbulMidnight, msUntilNextPrayerWindow, formatCountdown } fro
 import GuestOverlay from '../GuestOverlay/GuestOverlay';
 import './SuspicionTab.css';
 // v154: satıcı listesi tek kaynaktan (6 satıcı)
-import { VENDOR_IDS } from '../../../functions/vendorData.js';
+import { VENDOR_IDS, VENDORS } from '../../../functions/vendorData.js';
+// v230: yol kenarı satıcıları (v221, bağış / haraç yok) listede isimsiz kart olarak çıkıyordu
+const DONATE_VENDOR_IDS = VENDOR_IDS.filter((id) => !VENDORS[id]?.road);
 import { useTaskPass } from '../../hooks/useTaskPass'; // v168.1
 
 const BRIBE_COST = 3000;
@@ -89,7 +91,7 @@ export default function SuspicionTab() {
       msRemaining: msUntilIstanbulMidnight(),
       onAction: () => runAction('karakol', bribePolice),
     },
-    ...VENDOR_IDS.map((vendorId) => {
+    ...DONATE_VENDOR_IDS.map((vendorId) => {
       const alreadyBought = Boolean(actions.vendorPurchases?.[vendorId]) && !taskPass.bagis; // v168.1
       const blockedByHeist = !alreadyBought && Boolean(actions.heist?.[vendorId]);
       return {

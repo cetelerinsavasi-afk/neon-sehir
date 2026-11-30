@@ -58,9 +58,9 @@ test('v128 ödül tablosu (süre → altın)', () => {
   assert.equal(s(28.5), 100000);
   assert.equal(s(27.5), 150000);
   assert.equal(s(26.5), 200000);
-  assert.equal(s(25.5), 350000);
-  assert.equal(s(22), 500000);
-  assert.equal(s(18), 500000);
+  assert.equal(s(25.5), 300000); // v230 (350.000 → 300.000)
+  assert.equal(s(22), 400000); // v230 (500.000 → 400.000)
+  assert.equal(s(18), 400000);
   assert.equal(championshipTimePrize(0), 0);
   assert.equal(championshipTimePrize(null), 0);
 });
