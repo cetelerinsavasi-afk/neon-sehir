@@ -71,7 +71,7 @@ import ShadyDealPanel from '../ShadyDeal/ShadyDealPanel';
 import SaleToast from '../ShadyDeal/SaleToast';
 import { EMOTES } from '../HouseScreen/figureFx.js'; // v191
 import { createCityEngine, sweepAvatarTextures } from './cityEngine.js';
-import { prepareCityWorld } from './world/outerWorld.js';
+import { prepareCityWorld, lazyWorld } from './world/outerWorld.js'; // v234: lazyWorld — bölgeler gidilince
 import FactoryWorkButton from '../FactoryScreen/FactoryWorkButton'; // v196 Çalış butonu
 import HomePanel from './HomePanel'; // v196 3 katlı ev
 import HomeInstruments from './HomeInstruments'; // v198: evde piyano / davul / mikser / tuval
@@ -527,6 +527,7 @@ function warmCityWorld() {
   if (warmWorld) return;
   const w = { p: null, pct: 0, onPct: null };
   w.p = prepareCityWorld({
+    lazy: lazyWorld(), // v234: ağır dış bölgeler gidilince kurulur
     mobile: IS_MOBILE_DEVICE,
     onStep: (p) => {
       w.pct = p;
@@ -967,7 +968,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
       try {
         // v157: şehir + mekânlar + dış dünya adım adım kurulur (telefonda tek uzun donma olmasın)
         const warm = takeWarmWorld((p) => !dead && setLoadPct(p));
-        const world = await (warm || prepareCityWorld({ mobile: IS_MOBILE_DEVICE, onStep: (p) => !dead && setLoadPct(p) }));
+        const world = await (warm || prepareCityWorld({ lazy: lazyWorld(), mobile: IS_MOBILE_DEVICE, onStep: (p) => !dead && setLoadPct(p) }));
         if (dead) return;
         // v226: oyuncu belgesi (avatar) henüz gelmediyse en çok 3 sn beklenir — avatar önce VARSAYILAN
         // görünüp sonra kendi görünümüne dönüşmesin (genelde şehir kurulurken çoktan gelmiş olur)

@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createCityEngine } from './cityEngine';
 import { warmAll as warmParkedTex } from './texPark.js'; // v233
-import { prepareCityWorld } from './world/outerWorld.js';
+import { prepareCityWorld, lazyWorld } from './world/outerWorld.js'; // v234: lazyWorld — bölgeler gidilince
 import { IS_MOBILE_DEVICE } from '../../lib/photoCache';
 import { VENDORS } from '../../../functions/vendorData.js';
 import { heistOutcomeOf, heistSceneOf, isVendorHeist } from '../HeistPanel/heistVideo';
@@ -98,7 +98,7 @@ export default function HeistVideo({ job, onClose }) {
     };
 
     // v157: dünya adım adım kurulur (ana iş parçacığı donmasın), sonra motor
-    prepareCityWorld({ mobile: IS_MOBILE_DEVICE })
+    prepareCityWorld({ lazy: lazyWorld(), mobile: IS_MOBILE_DEVICE })
       .then((world) => warmParkedTex().then(() => world, () => world)) // v233: canlı şehrin park ettiği ortak dokular
       .then((world) => {
         if (closed || !stageRef.current) return;

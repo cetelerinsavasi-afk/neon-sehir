@@ -3,7 +3,7 @@ import { getCachedPhoto, putCachedPhoto, photoKey, whenVisible, runPhotoJob, reg
 import { releaseSharedRenderer } from '../HouseScreen/sharedRenderer.js'; // v191
 import { createCityEngine } from './cityEngine.js';
 import { warmAll as warmParkedTex } from './texPark.js'; // v233
-import { prepareCityWorld } from './world/outerWorld.js';
+import { prepareCityWorld, lazyWorld } from './world/outerWorld.js'; // v234: lazyWorld — bölgeler gidilince
 import { getLiveCityEngine, onLiveCityChange } from './cityPhotoHub.js';
 import { drawPhotoOverlay, ensureOverlayFonts, PHOTO_ASPECT } from '../../../functions/photoOverlay.js';
 
@@ -48,7 +48,7 @@ async function engine() {
   if (live) return live;
   clearTimeout(idleT);
   if (!off) {
-    const world = await prepareCityWorld({ mobile: IS_MOBILE_DEVICE });
+    const world = await prepareCityWorld({ lazy: lazyWorld(), mobile: IS_MOBILE_DEVICE });
     const live2 = getLiveCityEngine();
     if (live2) return live2; // kurulurken şehre girildi
     offHost = document.createElement('div');

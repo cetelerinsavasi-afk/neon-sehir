@@ -20,7 +20,7 @@ import { createJobWorld } from './jobWorld.js';
 import { EngineSound } from './sound.js';
 import { createStadiumMatch, matchAvatar } from './stadiumMatch.js';
 // v157 — genişletilmiş dünya (otoyol, Kervankent, köyler, orman, kumsal) + girilebilir mekânlar
-import { bakeGeo, canonMat, makeLod, lodTag, dropVenueInt, buildVenueInt, swapVenueInt, prepareCityWorldSync, finishCityWorld, mergeCityWorld, mergeVenue, buildAnimals, CITY_GRID, inOpenSea, VENUE_GAME_KEY, toRoom, fromRoom, VROOM, nearest as hwyNearest, inTunnel } from './world/outerWorld.js';
+import { bakeGeo, canonMat, makeLod, lodTag, dropVenueInt, buildVenueInt, swapVenueInt, prepareCityWorldSync, finishCityWorld, mergeCityWorld, buildRegion, prebuildRegion, mergeRegion, mergeRegionSteps, lazyWorld, LAZY_PADS, mergeVenue, buildAnimals, CITY_GRID, inOpenSea, VENUE_GAME_KEY, toRoom, fromRoom, VROOM, nearest as hwyNearest, inTunnel } from './world/outerWorld.js';
 import { NEW_VENUES } from './world/layouts.js';
 import { HQ_CACHE } from './world/venues.js';
 import { Kit } from './kit.js';
@@ -1133,6 +1133,9 @@ export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 
   let lightsReady = false; // ışık listesi şehir kurulunca hazır
   let lampMul = 1;
   let proxy = null; // v232: uzak şehir katmanı (applyTod gece ışığını ayarlar; aşağıda kurulur)
+  const extraProxies = []; // v234: sonradan kurulan bölgelerin uzak görünümleri { p, groups, on }
+  const regionQ = { job: null, lastAt: 0, bgStart: 0, calmT: 0, on: false }; // v234: bölge kurulum sırası
+  let gmapDirty = false; // v234: yeni bölge kuruldu → büyük harita bir sonraki açılışta yeniden çizilir
   let sunLo = TOD.night.lo;
   function applyTod(key) {
     if (!TOD[key] || key === tod) return;
@@ -1153,6 +1156,7 @@ export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 
     renderer.toneMappingExposure = P.exp;
     lampMul = P.lamps;
     proxy?.setNight(P.lamps); // v232: uzak şehirde gece pencereler yanar
+    extraProxies.forEach((e) => e.p.setNight(P.lamps));
     stars.visible = P.stars > 0;
     stars.material.opacity = P.stars;
     moonS.material.map = discTex[P.disc];
@@ -1167,8 +1171,13 @@ export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 
   // --- şehri kur ---------------------------------------------------------------
   // v157: şehir + girilebilir mekânlar + dış dünya önceden (CityScreen'de adım adım) kurulur;
   // fotoğraf motoru gibi bekleyemeyenler burada tek seferde kurar.
-  const W = world && world.city && !world.__used ? world : prepareCityWorldSync({ mobile: IS_MOBILE });
+  const W = world && world.city && !world.__used ? world : prepareCityWorldSync({ mobile: IS_MOBILE, lazy: !snapshot && lazyWorld() });
   W.__used = true;
+  // v234: doğma noktası kurulmamış bir bölgedeyse (pist) o bölge açılıştaki gibi baştan kurulur
+  if (W.lazy) {
+    const sk = typeof spawn === 'string' ? spawn : spawn?.region;
+    if (sk === 'pist') ['pist_giris', 'pist'].forEach((k) => prebuildRegion(W, k));
+  }
   const city = W.city;
   // v151: tribünde ayakta duranın yüzü sahaya dönük (kamera arkadaysa ense görünür)
   const standLot = city.lots.find((l) => l.type === 'stadyum');
@@ -1524,7 +1533,16 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   venueExtraZones(true); // v158: yol üstü / kasaba mekânları burada eklenir (karargahlar dahil)
   (W.outerKits || []).forEach((k) => scanAtm(k.group));
   const outerKits = W.outerKits;
-  outerKits.forEach((k) => {
+  // v234: dış dünya kitlerinden ışık / koltuk / canlı eşya / engel / etiket / NPC / tezgâh bölgeleri (açılışta
+  // ve sonradan kurulan bölgede aynı). Yeni koltuk / etiket / NPC tanımlarını döndürür.
+  function attachOuterKits(kitList) {
+    const s0 = seats.length;
+    const l0 = labels.length;
+    const n0 = npcDefs.length;
+    kitList.forEach((k) => attachOuterKit(k));
+    return { seats: seats.slice(s0), labels: labels.slice(l0), npcDefs: npcDefs.slice(n0) };
+  }
+  function attachOuterKit(k) {
     k.lights.forEach((L) => {
       const p = L.o.localToWorld(tv.set(L.x, L.y, L.z));
       lights.push({ x: p.x, y: p.y, z: p.z, color: new THREE.Color(L.color), intensity: L.intensity, distance: L.distance });
@@ -1549,12 +1567,44 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       const p = z.o.getWorldPosition(new V());
       zones.push({ ...z, o: undefined, id: `ov_${k.group.name}_${i}_${Math.round(p.x)}_${Math.round(p.z)}`, x: p.x, z: p.z, out: yawOf(z.o.matrixWorld) });
     });
-  });
+  }
+  attachOuterKits(outerKits);
   W.extraLights.forEach((L) => lights.push(L));
   W.ticks.forEach((t) => ticks.push(t));
   mergeCityWorld(W, scene);
   // görüş mesafesi için parçalar: birleşik statik bloklar + mekân grupları (hareketli eşyalar)
   const cullItems = [];
+  // v157.4: kesme yarıçapı grubun GERÇEK kapsamından · v234: sonradan kurulan bölgeler de kullanır
+  const kitSphere = (g) => {
+    const bb = new THREE.Box3().setFromObject(g);
+    if (bb.isEmpty()) return null;
+    const c = bb.getCenter(new V());
+    return { x: c.x, z: c.z, r: Math.max(8, Math.hypot(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / 2) };
+  };
+  // dış dünyanın birleşik parçaları (açılışta W.mergedOuter, sonra her bölgenin kendi grubu)
+  function addOuterCull(group) {
+    const sph = new THREE.Sphere();
+    const out = [];
+    group?.children.forEach((m) => {
+      m.geometry.computeBoundingSphere();
+      sph.copy(m.geometry.boundingSphere);
+      if (m.userData.lod) out.push({ o: m, x: m.userData.cellC.x, z: m.userData.cellC.z, r: 0, lod: m.userData.lod, outer: true });
+      else if (sph.radius < 260) out.push({ o: m, x: sph.center.x, z: sph.center.z, r: sph.radius, outer: true });
+    });
+    cullItems.push(...out);
+    return out;
+  }
+  function addKitDynCull(kitList) {
+    const out = [];
+    kitList.forEach((k) => {
+      if (k.dynamic.children.length) {
+        const sp = kitSphere(k.dynamic);
+        if (sp && sp.r <= 400) out.push({ o: k.dynamic, x: sp.x, z: sp.z, r: sp.r, outer: true });
+      }
+    });
+    cullItems.push(...out);
+    return out;
+  }
   {
     const sph = new THREE.Sphere();
     scene.getObjectByName('merged')?.children.forEach((m) => {
@@ -1563,14 +1613,6 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       if (m.userData.lod) cullItems.push({ o: m, x: m.userData.cellC.x, z: m.userData.cellC.z, r: 0, lod: m.userData.lod });
       else if (sph.radius < 140) cullItems.push({ o: m, x: sph.center.x, z: sph.center.z, r: sph.radius });
     });
-    // v157.4: kesme yarıçapı grubun GERÇEK kapsamından (eskiden grubun merkezi + 45 m sanılıyordu →
-    // kumsal, marina gibi geniş gruplar yaklaşınca kayboluyordu: kumlar, yatlar)
-    const kitSphere = (g) => {
-      const bb = new THREE.Box3().setFromObject(g);
-      if (bb.isEmpty()) return null;
-      const c = bb.getCenter(new V());
-      return { x: c.x, z: c.z, r: Math.max(8, Math.hypot(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / 2) };
-    };
     city.kits.forEach((k) => {
       if (k.__cut || !k.group.parent || k.group.parent !== scene) return;
       const p = k.group.getWorldPosition(new V());
@@ -1586,18 +1628,8 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     });
     // arazi karoları + ağaç karoları (uzakta olan / kamera dışı çizilmez)
     W.tiles.forEach((m) => cullItems.push({ o: m, x: m.userData.tile.x, z: m.userData.tile.z, r: m.userData.tile.r, outer: true, keep: true, terr: !m.isInstancedMesh })); // ortak tampon: GPU'dan atılmaz · v232 terr: arazi (ağaç değil) uzak şehirle birlikte daha uzağa çizilir
-    W.mergedOuter?.children.forEach((m) => {
-      m.geometry.computeBoundingSphere();
-      sph.copy(m.geometry.boundingSphere);
-      if (m.userData.lod) cullItems.push({ o: m, x: m.userData.cellC.x, z: m.userData.cellC.z, r: 0, lod: m.userData.lod, outer: true });
-      else if (sph.radius < 260) cullItems.push({ o: m, x: sph.center.x, z: sph.center.z, r: sph.radius, outer: true });
-    });
-    outerKits.forEach((k) => {
-      if (k.dynamic.children.length) {
-        const sp = kitSphere(k.dynamic);
-        if (sp && sp.r <= 400) cullItems.push({ o: k.dynamic, x: sp.x, z: sp.z, r: sp.r, outer: true });
-      }
-    });
+    addOuterCull(W.mergedOuter);
+    addKitDynCull(outerKits);
   }
 
   // v157.2 — sabit (birleşik) gruplar: dünya matrisi bir kez hesaplanır, her karede binlerce
@@ -1629,16 +1661,22 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   const ST = { dead: false, holdUntil: 0, warm: 0, cool: 0, coldN: 0, savedMB: 0, pressureUntil: 0, sx: null, sz: null, st: 0, speed: 0, trimGen: 0 };
   const cityMergedRoot = scene.getObjectByName('merged');
   const streamItems = [];
-  if (streamOn) {
-    for (const c of cullItems) {
+  // v234: bölge birleşik grupları da (sonradan kurulan bölge) akışa katılır
+  const streamRoots = new Set([cityMergedRoot, W.mergedOuter].filter(Boolean));
+  function addStreamItems(list) {
+    if (!streamOn) return;
+    for (const c of list) {
       const o = c.o;
       if (!o?.isMesh || o.isInstancedMesh || o.isSkinnedMesh) continue;
-      if (o.parent !== cityMergedRoot && o.parent !== W.mergedOuter) continue;
+      if (!streamRoots.has(o.parent)) continue;
       if (!packable(o.geometry)) continue;
       c.st = true;
       c.cityChunk = o.parent === cityMergedRoot;
       streamItems.push(c);
     }
+  }
+  if (streamOn) {
+    addStreamItems(cullItems);
     if (!streamItems.length) streamOn = false;
   }
   // parçanın görünür olduğu en uzak mesafe (cull ile aynı kural, kısalan görüş / LOD dahil değil → kararlı)
@@ -1861,7 +1899,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     const sz = new V();
     const ct = new V();
     for (const c of cullItems) {
-      if (c.lod || c.keep) continue;
+      if (c.lod || c.keep || c.region) continue; // v234: sonradan kurulan bölgenin kendi uzak görünümü var
       const o = c.o;
       const pc = o.userData?.pcell;
       if (pc && o.isMesh) {
@@ -1966,6 +2004,196 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       } else add();
     };
     proxyTimer = setTimeout(run, 0);
+  }
+
+  // =============================================================================
+  // v234 — BÖLGELER (bkz. outerWorld › LAZY_PADS): Kervankent, pist + festival, Neon Petrol'ler, dinlenme
+  // tesisi açılışta kurulmaz. Kurulum iki adımda (iki ayrı karede, takılma bölünsün):
+  //   1) nesneler kurulur, dünyaya katılır (mekânlar, engel ızgaraları, kapılar, NPC tanımları) — GİZLİ
+  //   2) görünür olur: ışık / koltuk / canlı eşya / etiket / NPC, birleştirme, görüş / akış / uzak görünüm
+  // Ne zaman: yakın bölgeler açılıştan ~10 sn sonra oyuncu sakinken teker teker; uzak bölgeler oyuncu
+  // yaklaşınca (~1 km); ışınlanma / fotoğraf o yeri HEMEN kurar (ikisi aynı anda, o an zaten geçiş var).
+  // =============================================================================
+  function regionStage1(key) {
+    const t0 = performance.now();
+    const b = buildRegion(W, key);
+    if (!b) return null;
+    b.groups.forEach((g) => (g.visible = false));
+    const res = W.attachRegionWorld(b);
+    return { b, res, ms1: performance.now() - t0 };
+  }
+  function regionStage2(job) {
+    const { b, res } = job;
+    const t0 = performance.now();
+    venueExtraZones(true);
+    b.kits.forEach((k) => scanAtm(k.group));
+    const got = attachOuterKits(b.kits);
+    // birleştirme: arka planda karelere yayılarak yapıldıysa sonucu, yoksa (ışınlanma) şimdi
+    const merged = job.merged || mergeRegion(W, b);
+    b.groups.forEach((g) => (g.visible = true));
+    merged.forEach((g) => (g.visible = true));
+    const items = [];
+    merged.forEach((g) => {
+      g.traverse((o) => {
+        o.matrixAutoUpdate = false;
+        o.matrixWorldAutoUpdate = false;
+      });
+      streamRoots.add(g);
+      items.push(...addOuterCull(g));
+    });
+    items.push(...addKitDynCull(b.kits));
+    items.forEach((c) => (c.region = b.key));
+    addStreamItems(items);
+    res.npcDefs.forEach((d) => outerNpcIds.add(d.id));
+    const figs = [...got.npcDefs, ...res.npcDefs].map((n) => makeNpcFig(n));
+    npcs.push(...figs);
+    seatReachSoon(got.seats); // koltuğa yürünebilirlik: arka planda parça parça (sadece oturmaya kalkınca lazım)
+    seatNpcs(figs);
+    addSmoke(got.labels);
+    addMapLabels(got.labels);
+    addRegionProxy(items);
+    extras?.roofsDirty?.();
+    gmapDirty = true;
+    if (lightsReady) updateLights(true);
+    regionQ.lastAt = performance.now();
+    console.log(`[bölge] ${b.key} kuruldu (${b.kits.length} kit, ${res.venues.length} mekân, ${figs.length} NPC · ${Math.round(job.ms1)} + ${Math.round(job.msM || 0)} (karelere yayılmış) + ${Math.round(performance.now() - t0)} ms)`);
+    cull(true);
+  }
+  function regionTick(now) {
+    // oyun başlamadan (ilk kare) hiç kurulmaz; soygun videosu / fotoğraf motoru kendiliğinden bölge kurmaz (sadece ensure)
+    if (!W.lazy || snapshot || !stream || ST.dead || !W.regions?.length || !regionQ.on) return;
+    if (regionQ.job) {
+      if (regionQ.job.gen) return; // birleştirme sürüyor (loop › regionPump)
+      const j = regionQ.job;
+      regionQ.job = null;
+      regionStage2(j);
+      return;
+    }
+    if (now - regionQ.lastAt < 1500) return;
+    const px = view2d() ? camTarget.x : self.x;
+    const pz = view2d() ? camTarget.z : self.z;
+    // yaklaşınca: bölgenin gerçek binaları görünmeden önce (şehirdeyken dış dünya şehir görüşüyle çizilir,
+    // dışarıdayken uzak görüşle) + ~300 m pay (otoyolda 30 m/sn ile ~10 sn önceden)
+    const inCity = W.modeAt(px, pz) === 'city';
+    const vis = inCity ? CITY_TIERS[tier].view + 60 : Math.max(OUTER_VIEW[tier] || 380, 500); // gerçek binaların görüşü
+    // ilk ~10 sn (doğunca etrafa bakma, telefon): sadece şu an görünecek kadar yakın bölge; sonra ~300 m önceden
+    const R = now < regionQ.bgStart ? vis + 60 : vis + 300;
+    let pick = null;
+    let pd = Infinity;
+    for (const g of W.regions) {
+      if (g.built) continue;
+      const d = Math.hypot(g.x - px, g.z - pz) - g.r;
+      if (d < R && d < pd) {
+        pd = d;
+        pick = g;
+      }
+    }
+    // yakın bölge: açılıştan sonra (telefon, bildirimler yerleşince), oyuncu dururken teker teker
+    if (!pick && now > regionQ.bgStart && now - regionQ.lastAt > 3000) {
+      const calm = !driving && !self.ride && !self.target && !self.path && !me.moving && !curVenue;
+      regionQ.calmT = calm ? regionQ.calmT || now : 0;
+      if ((regionQ.calmT && now - regionQ.calmT > 1200) || now - regionQ.bgStart > 30000) pick = W.regions.find((g) => !g.built && g.near) || null;
+    }
+    if (!pick) return;
+    const r = regionStage1(pick.key);
+    if (r) {
+      r.gen = mergeRegionSteps(W, r.b); // birleştirme her karede birkaç ms (regionPump), bitince 2. adım
+      r.msM = 0;
+      regionQ.job = r;
+    }
+  }
+  // her karede (çizimden önce): süren bölge birleştirmesini birkaç ms ilerlet
+  function regionPump() {
+    const j = regionQ.job;
+    if (!j?.gen) return;
+    const t0 = performance.now();
+    const budget = IS_MOBILE ? 5 : 8;
+    try {
+      while (performance.now() - t0 < budget) {
+        const r = j.gen.next();
+        if (r.done) {
+          j.merged = r.value;
+          j.gen = null;
+          break;
+        }
+      }
+    } catch (err) {
+      console.warn('[bölge] birleştirme:', err);
+      j.gen = null;
+      j.merged = null; // 2. adım eşzamanlı dener
+    }
+    j.msM += performance.now() - t0;
+  }
+  // (x, z) çevresindeki kurulmamış bölgeleri HEMEN kur (ışınlanma, fotoğraf)
+  function ensureRegionsNear(x, z, R = 450) {
+    if (!W.lazy || !W.regions?.length) return;
+    if (regionQ.job) {
+      const j = regionQ.job;
+      regionQ.job = null;
+      if (j.gen) {
+        let r = j.gen.next();
+        while (!r.done) r = j.gen.next();
+        j.merged = r.value;
+        j.gen = null;
+      }
+      regionStage2(j);
+    }
+    for (const g of W.regions) {
+      if (g.built || Math.hypot(g.x - x, g.z - z) - g.r >= R) continue;
+      const r = regionStage1(g.key);
+      if (r) regionStage2(r);
+    }
+  }
+
+  // v234 — sonradan kurulan bölgenin uzak görünümü (kendi modelinden; açılıştakiyle aynı yöntem)
+  function addRegionProxy(items) {
+    if (proxyOff) return;
+    const byCell = new Map();
+    const groups = [];
+    for (const c of items) {
+      const o = c.o;
+      if (c.lod || !o?.isMesh) continue;
+      const pc = o.userData?.pcell;
+      if (!pc) continue;
+      let g = byCell.get(pc);
+      if (!g) {
+        const [ix, iz] = pc.slice(1).split(',').map(Number);
+        g = { items: [], meshes: [], cx: (ix + 0.5) * 96, cz: (iz + 0.5) * 96, half: 48 };
+        byCell.set(pc, g);
+        groups.push(g);
+      }
+      g.items.push(c);
+      g.meshes.push(o);
+      c.pg = g;
+    }
+    if (!groups.length) return;
+    const e = { p: createFarProxy(groups), groups, on: false, timer: 0 };
+    extraProxies.push(e);
+    const run = () => {
+      e.timer = 0;
+      if (ST.dead) return;
+      let done = false;
+      try {
+        done = e.p.step(IS_MOBILE ? 6 : 10);
+      } catch (err) {
+        console.warn('[uzak şehir] bölge:', err);
+        return;
+      }
+      if (!done) {
+        e.timer = setTimeout(run, 16);
+        return;
+      }
+      const m = e.p.mesh;
+      if (!m) return;
+      e.p.setNight(lampMul);
+      scene.add(m);
+      if (isoSaved) {
+        m.visible = false;
+        isoSaved.hidden.push(m);
+      }
+      e.on = true;
+    };
+    e.timer = setTimeout(run, 0);
   }
 
   // --- yürüme ızgarası ------------------------------------------------------------
@@ -2391,7 +2619,23 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     const j = Math.floor(z - GZ0);
     return i >= 0 && j >= 0 && i < CW && j < CH && !coarse[j * CW + i];
   };
-  seats.forEach((st) => {
+  // v234: sonradan kurulan bölgenin koltukları için de (aynı kural)
+  function seatReach(list) {
+    list.forEach(seatReach1);
+  }
+  // v234: sonradan kurulan bölgenin (çok koltuklu tribün) koltukları — kare başına ~4 ms
+  function seatReachSoon(list) {
+    let i = 0;
+    const step = () => {
+      if (ST.dead) return;
+      const t0 = performance.now();
+      while (i < list.length && performance.now() - t0 < 4) seatReach1(list[i++]);
+      if (i < list.length) setTimeout(step, 16);
+    };
+    step();
+  }
+  seatReach(seats);
+  function seatReach1(st) {
     if (st.tier || st.reach) return;
     for (let rr = 0.35; rr <= 1.2; rr += 0.2) {
       for (let a = 0; a < 12; a++) if (walkable(st.x + Math.cos((a / 12) * Math.PI * 2) * rr, st.z + Math.sin((a / 12) * Math.PI * 2) * rr)) return;
@@ -2404,7 +2648,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         }
       }
     }
-  });
+  }
   // v149 — STADYUM SAHASI KİLİDİ: maç saatinde (18:00–19:00) sahaya girilmez.
   // Saha hücreleri yürüme + yol bulma ızgarasında açılıp kapatılır (sunucu yok, cihazda).
   const pitchCells = [];
@@ -2885,7 +3129,8 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   const npcShow = new Set();
   const NPC_FREE_MS = IS_MOBILE ? 20_000 : 90_000; // v220: görünmeyen NPC'nin dokusu bu süre sonra bırakılır
   let npcPickT = 0;
-  const npcs = [...npcDefs, ...venueNpcDefs, ...W.npcDefs].map((n) => {
+  const npcs = [...npcDefs, ...venueNpcDefs, ...W.npcDefs].map((n) => makeNpcFig(n));
+  function makeNpcFig(n) {
     const f = new Fig(scene, layer, { id: n.id, name: n.name, avatar: n.av, npc: true, lazy: true });
     // v157.4: köy / yol üstü / park botlarının isim etiketi yok (konuşma balonu kalır)
     if (n.outer || outerNpcIds.has(n.id)) f.nameEl.style.display = 'none';
@@ -2909,9 +3154,14 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     // v219: sabit durmayan dış dünya NPC'leri (köylüler, yol kenarı) evinin çevresinde biraz dolaşır
     if (!n.sit && !n.route && !n.vendor && !n.venue && (n.outer || outerNpcIds.has(n.id)) && !n.still && !FIXED_NPC.test(n.name || '')) f.wander = { hx: n.x, hz: n.z, r: 2.6, w: 1 + Math.random() * 4, tx: null, tz: null };
     return f;
-  });
+  }
   // v219: dükkân / mekân NPC'si bir sandalyenin üstüne konmuşsa oturur (eskiden sandalyenin önünde ayakta dururdu)
-  npcs.forEach((f) => {
+  // v234: sonradan kurulan bölgenin NPC'leri için de
+  function seatNpcs(list) {
+    list.forEach(seatNpc);
+  }
+  seatNpcs(npcs);
+  function seatNpc(f) {
     if (f.sitting || f.route || f.vendor || f.noSit) return;
     let best = null;
     let bd = 1.2; // NPC çoğu zaman sandalyesinin hemen önüne konmuş (≈1 m)
@@ -2938,7 +3188,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     f.sitting = true;
     f.seatY = best.y;
     f.seat3Yaw = tableYaw(best.x, best.z) ?? best.yaw ?? null;
-  });
+  }
   // v151 — meslek görselleri (hedef işareti, bot yolcular, şüpheli araç) — sadece şoförde
   const jobWorld = snapshot ? null : createJobWorld({ scene, layer, Fig, groundY: (x, z) => groundY(x, z), buildVehicle, placeLabel: (...a) => placeLabel(...a) });
   // v149 — stadyumda canlı maç (cihazda simülasyon; snapshot motorunda yok)
@@ -2967,14 +3217,19 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     return new THREE.CanvasTexture(c);
   })();
   const smoke = [];
-  labels.filter((l) => l.kind === 'smoke').forEach((l) => {
+  // v234: sonradan kurulan bölgenin bacaları için de
+  function addSmoke(list) {
+    list.filter((l) => l.kind === 'smoke').forEach(addSmoke1);
+  }
+  addSmoke(labels);
+  function addSmoke1(l) {
     for (let k = 0; k < 10; k++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0.5 }));
       s.userData = { base: l.p.clone(), t: k / 10 };
       scene.add(s);
       smoke.push(s);
     }
-  });
+  }
 
 
   // =============================================================================
@@ -4728,13 +4983,18 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   }
 
   // harita etiketleri (haritadaki siyah kutulu yazılar)
-  const mapLabels = labels.filter((l) => l.kind === 'map' || l.kind === 'vendor').map((l) => {
-    const el = document.createElement('div');
-    el.className = `cs-maplabel ${l.kind}`;
-    el.textContent = l.text;
-    layer.appendChild(el);
-    return { ...l, el };
-  });
+  const mapLabels = [];
+  // v234: sonradan kurulan bölgenin etiketleri de
+  function addMapLabels(list) {
+    list.filter((l) => l.kind === 'map' || l.kind === 'vendor').forEach((l) => {
+      const el = document.createElement('div');
+      el.className = `cs-maplabel ${l.kind}`;
+      el.textContent = l.text;
+      layer.appendChild(el);
+      mapLabels.push({ ...l, el });
+    });
+  }
+  addMapLabels(labels);
 
   // --- giriş ----------------------------------------------------------------------
   const keys = {};
@@ -6843,8 +7103,9 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     const limOf = (c) => (c.terr ? terrLim : c.outer ? view : cityLim);
     // v232: aynı karenin (32 / 96 m) birleşik parçaları birlikte görünür / gizlenir — yarım kare kalmaz,
     // silüet de tam o kare hazır olunca çekilir
-    if (proxyGroups) {
-      for (const g of proxyGroups) g.want = false;
+    if (proxyGroups || extraProxies.length) {
+      if (proxyGroups) for (const g of proxyGroups) g.want = false;
+      for (const e of extraProxies) for (const g of e.groups) g.want = false;
       for (const c of cullItems) {
         if (!c.pg || c.cold) continue;
         if (Math.hypot(c.x - cx0, c.z - cz0) - c.r < limOf(c)) c.pg.want = true;
@@ -6909,6 +7170,19 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         proxy.setHidden(i, all);
       }
     }
+    for (const e of extraProxies) {
+      if (!e.on) continue;
+      for (let i = 0; i < e.groups.length; i++) {
+        let all = true;
+        for (const c of e.groups[i].items) {
+          if (c.cold || !c.o.visible || !c.o.parent) {
+            all = false;
+            break;
+          }
+        }
+        e.p.setHidden(i, all);
+      }
+    }
     if (evict.length) {
       let live = null;
       const liveTex = () => (live ||= liveTextures());
@@ -6916,6 +7190,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     }
     streamTick(cx0, cz0, now, outside); // v227: bölge akışı
     texPark?.tick(paused); // v233: uzak dokular park edilir
+    regionTick(now); // v234: bölgeler
     scene.fog.near = Math.min(view * 0.6 * fogK, view);
     scene.fog.far = pvw + 20;
     if (Math.abs(camera.far - (pvw + 60)) > 1) {
@@ -7200,6 +7475,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     }
     const dt = Math.min(clock.getDelta(), 0.05);
     frame(dt);
+    regionPump(); // v234: bölge birleştirmesi (karelere yayılmış)
     cull(false);
     const t = CITY_TIERS[tier];
     if (t.shadows && t.shadowEvery > 1) moonL.shadow.needsUpdate = frameNo % t.shadowEvery === 0;
@@ -7244,6 +7520,8 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       setTimeout(sleepStart, 2500); // v233: uyuyan nesneler (açılış işleri bitince)
       setTimeout(texParkStart, 15000); // v233: doku park alanı (açılış sakinleşince)
       setTimeout(proxyBuildStart, 1200); // v232: uzak şehir silüeti — oyun açıldıktan sonra, boşta, parça parça
+      regionQ.bgStart = performance.now() + 10000; // v234: yakın bölgeler doğduktan ~10 sn sonra (telefon / bildirimler yerleşince)
+      regionQ.on = true;
     };
     let pre = null;
     try {
@@ -7277,6 +7555,11 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     if (fy != null && !f.inCar) o.sw = Math.round(fy * 1000) / 1000;
     if (f.emote && now - f.emote.t0 < EMOTE_MS) o.e = { k: f.emote.kind, at: Math.round(now - f.emote.t0) };
     if (f.holding) o.h = f.holding;
+    // v234: yere düşmüş / fırlamış (gövde yatık) — fotoğrafta da öyle (eskiden ayakta çıkıyordu)
+    if (f.rag?.o && f.rag?.q && !f.inCar && (f.rag.k ?? 1) > 0.5) {
+      const r3 = (v) => Math.round(v * 1000) / 1000;
+      o.rg = [r2(f.rag.o.x), r2(f.rag.o.y), r2(f.rag.o.z), r3(f.rag.q.x), r3(f.rag.q.y), r3(f.rag.q.z), r3(f.rag.q.w)];
+    }
     const says = f.bubbles.filter((b) => now <= b.until).map((b) => b.el.textContent);
     if (says.length) o.says = says;
     return { ...o, ...extra };
@@ -7433,6 +7716,15 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       } catch {
         /* açılamayan parça olursa fotoğraf yine çizilir */
       }
+    }
+    // v234: fotoğrafın çekildiği yerin bölgesi (kurulmamışsa) kurulur
+    try {
+      const p0 = att?.people?.[0];
+      const px = Number(p0?.x ?? att?.cam?.px);
+      const pz = Number(p0?.z ?? att?.cam?.pz);
+      if (Number.isFinite(px) && Number.isFinite(pz)) ensureRegionsNear(px, pz, 300);
+    } catch {
+      /* kurulamazsa fotoğraf yine çizilir */
     }
     // v233: fotoğrafın yerindeki park edilmiş dokular açılır
     if (texPark) {
@@ -7720,6 +8012,10 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
           f.faceYaw(toCam + (p.l ? -0.6 : 0.6));
         }
         f.walkT = p.wp ? 0.16 : 0;
+        // v234: yerde yatan / fırlayan oyuncu (gövdenin konumu + yönü)
+        const rg = !car && Array.isArray(p.rg) && p.rg.length === 7 && p.rg.every(Number.isFinite) ? p.rg : null;
+        f.rag = rg ? { o: new V(rg[0], rg[1], rg[2]), q: new THREE.Quaternion(rg[3], rg[4], rg[5], rg[6]).normalize(), lp: limbPose(0, 0, 0), k: 1 } : null;
+        if (rg) f.moving = false;
         f.emote = p.e && EMOTE_EMOJI[p.e.k] ? { kind: p.e.k, t0: now - (Number(p.e.at) || 0) } : null;
         if (p.h) f.setHolding(p.h);
         f.sink = waters.length ? sinkAt(f.x, f.z, f.y) : 0;
@@ -8107,7 +8403,45 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     memNow: () => memStat(),
     setLite(on) {
       lite = Boolean(on);
+      if (lite && gmapDirty) {
+        gmapDirty = false;
+        gmap = null; // v234: yeni kurulan bölgeler büyük haritaya (açılırken bir kez)
+      }
     },
+    regions: () => (W.regions || []).map((g) => ({ key: g.key, near: g.near, built: g.built })), // v234 (tanı)
+    // v234 — eşitlik testi (sadece geliştirmede): bütün bölgeleri kur + motorun listelerinin özeti
+    ...(import.meta.env?.DEV
+      ? {
+          dbgBuildRegions: () => (W.regions || []).forEach((g) => ensureRegionsNear(g.x, g.z, 1)),
+          dbgSig: () => {
+            const r1 = (v) => Math.round(v * 10) / 10;
+            const sum = (arr, f) => r1(arr.reduce((a, q) => a + f(q), 0));
+            const kinds = {};
+            zones.forEach((z) => (kinds[z.kind] = (kinds[z.kind] || 0) + 1));
+            const blk = [];
+            const areas = rsGeo().pads.filter((q) => LAZY_PADS.includes(q.key)).map((q) => ({ x: q.mx, z: q.mz, r: q.r || 60 }));
+            areas.push({ x: 2231, z: -2325, r: 140 }); // Kervankent
+            for (const g of areas) {
+              for (let x = g.x - g.r; x <= g.x + g.r; x += 1.7) for (let z = g.z - g.r; z <= g.z + g.r; z += 1.7) {
+                const m = W.modeAt(x, z);
+                blk.push(W.outerWalkBlocked(x, z, 0.3, m) ? 1 : 0, W.outerCarBlocked(x, z, 1, m) ? 1 : 0);
+              }
+            }
+            let h = 0;
+            blk.forEach((b, i) => (h = (h * 31 + b * (i % 97 + 1)) % 1000000007));
+            return {
+              seats: seats.length, seatXZ: sum(seats, (q) => q.x + q.z), seatReach: seats.filter((q) => q.reach).length,
+              zones: zones.length, zoneKinds: kinds, zoneXZ: sum(zones, (q) => (q.x || 0) + (q.z || 0)),
+              lights: lights.length, lightXZ: sum(lights, (q) => q.x + q.z), ticks: ticks.length, blockers: blockers.length,
+              labels: labels.length, mapLabels: mapLabels.length, smoke: smoke.length,
+              npcs: npcs.length, npcXZ: sum(npcs, (f) => f.x + f.z), npcNames: npcs.map((f) => f.name || '').sort().join('|').length,
+              venues: W.venues.map((v) => v.type).sort().join(','), doors: W.doorObjs.length, garages: W.garages.length,
+              rsSolids: W.rsSolids.length, rsXZ: sum(W.rsSolids, (q) => q.x + q.z), townSolids: W.townSolids.length, townXZ: sum(W.townSolids, (q) => q.x + q.z),
+              walkCarHash: h, walkCarN: blk.length, blockedCells: blk.reduce((a, b) => a + b, 0),
+            };
+          },
+        }
+      : {}),
     resume() {
       paused = false;
       clock.getDelta();
@@ -8584,6 +8918,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     },
     // dünya üzerindeki herhangi bir noktaya (Kervankent, köy, kumsal…) yürüyerek ışınlan
     teleportWorld(x, z, yaw) {
+      ensureRegionsNear(x, z); // v234: varılan yerin bölgesi kurulmamışsa önce kurulur
       extras?.reset();
       if (driving) exitCar();
       if (self.ride) rideEnd();
@@ -9046,6 +9381,10 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       msleep = null;
       try {
         proxy?.dispose();
+        extraProxies.forEach((e) => {
+          clearTimeout(e.timer);
+          e.p.dispose();
+        });
       } catch {
         /* yoksay */
       }

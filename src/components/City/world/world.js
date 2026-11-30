@@ -365,8 +365,61 @@ export function buildWater(group) {
   river.rotation.set(-PI / 2, Math.atan2(RIVER.nx, RIVER.nz) + PI / 2, 0);
   river.position.set(RIVER.x, RIVER.y, RIVER.z);
   group.add(river);
+  group.add(riverMouth(m.water));
   if (m.water.map) m.water.map.repeat.set(6, 6);
   return { tick: (t) => m.water.map && m.water.map.offset.set(t * 0.01, t * 0.02) };
+}
+
+// v235: nehrin denize döküldüğü ağız — nehir suyu (320×3400 düzlem) kıyıdan ~190 m önce bitiyordu, kanyonun
+// son kısmı kupkuruydu (yüzme suyu orada zaten vardı, sadece görünmüyordu). Nehrin ucundan denize kadar ızgara:
+// nehir seviyesinde (−9) gelir, kıyıya son ~22 m'de denizin hemen altına çıkar (deniz düzlemiyle çakışmaz).
+function riverMouth(mat) {
+  const tx = -RIVER.nz;
+  const tz = RIVER.nx;
+  const T0 = 1700; // nehir düzleminin ucu (3400 / 2)
+  const T1 = 1960;
+  const STEP = 10;
+  const O = 160;
+  const Z_UP0 = 78; // bu z'ye kadar nehir seviyesi
+  const Z_UP1 = 101; // deniz düzlemi z > 100'den başlar
+  const TOP = -1.0;
+  const yAt = (z) => (z <= Z_UP0 ? RIVER.y : z >= Z_UP1 ? TOP : RIVER.y + (TOP - RIVER.y) * ((z - Z_UP0) / (Z_UP1 - Z_UP0)) ** 1.4);
+  const nT = Math.ceil((T1 - T0) / STEP);
+  const nO = Math.ceil((2 * O) / STEP);
+  const pos = [];
+  const uv = [];
+  for (let i = 0; i <= nT; i++) {
+    const t = T0 + i * STEP;
+    for (let j = 0; j <= nO; j++) {
+      const o = -O + j * STEP;
+      const x = RIVER.x + tx * t + RIVER.nx * o;
+      const z = RIVER.z + tz * t + RIVER.nz * o;
+      pos.push(x, yAt(z), z);
+      uv.push((o + O) / (2 * O), (t + 1700) / 3400);
+    }
+  }
+  const idx = [];
+  const row = nO + 1;
+  for (let i = 0; i < nT; i++) {
+    for (let j = 0; j < nO; j++) {
+      const a = i * row + j;
+      const b = a + 1;
+      const c = a + row;
+      const d = c + 1;
+      if ([a, b, c, d].every((k) => pos[k * 3 + 2] > Z_UP1 + 1)) continue; // tamamı denizin altında
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  if (g.attributes.normal.getY(0) < 0) g.setIndex(idx.map((_, k) => idx[k - (k % 3) + [0, 2, 1][k % 3]]));
+  g.computeVertexNormals();
+  const me = new THREE.Mesh(g, mat);
+  me.name = 'nehir_agzi';
+  return me;
 }
 
 // --- YOL ----------------------------------------------------------------------------------

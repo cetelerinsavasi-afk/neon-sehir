@@ -16,7 +16,8 @@ import { buildSea } from '../areas.js';
 import { nearest, frameAt, inTunnel, RAIL, LANE, TOWN, toTown, fromTown, inTownRect, LAKE, RIVER, TERRAIN, TAGS, LEN, ROAD_HALF, desertK } from './route.js';
 import { buildTerrain, buildRoad, buildTunnel, buildBridge, buildToll, buildSigns, buildTrees, buildDesertFlora, buildWater, buildHorizon, S_EXIT, GISES } from './world.js';
 import { buildTown } from './town.js';
-import { buildRoadside } from './roadside.js';
+import { buildRoadside, buildRoadsidePad } from './roadside.js';
+import { TOWN_LAYOUT } from './townLayout.js'; // v234: Kervankent'in binasız harita verisi
 import { Animals } from './animals.js';
 import { PARK, inPark, parkCarve, buildNorthPark, pondY, inPond } from './northPark.js';
 import { BEACH_RECT, DECKS, coastH, SEA_Y } from '../coast.js';
@@ -169,22 +170,38 @@ export function fromRoom(v, lx, lz) {
 
 // statik birleştirme (şehrin dışı; uzaklığa göre görünürlük için 96 m'lik parçalar)
 function mergeOuter(root) {
+  const it = mergeOuterSteps(root);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
+}
+// v234 — aynı birleştirme, adım adım (sonradan kurulan bölgede iş karelere yayılsın; sonuç birebir aynı).
+// skipRoot: kökün kendi görünürlüğüne bakılmaz (bölge kurulurken gizli bekler)
+function* mergeOuterSteps(root, { skipRoot = false, every = 120 } = {}) {
   const lod = makeLod();
   const buckets = new Map();
   const remove = [];
   const wp = new V();
   root.updateMatrixWorld(true);
+  const list = [];
   root.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
     if (o.userData.dyn || o.userData.blocker || o.userData.pickOnly || o.userData.noMerge) return;
     if (Array.isArray(o.material) || !o.material || o.material.vertexColors) return;
     if (o.material.visible === false) return;
-    for (let p = o; p; p = p.parent) if (!p.visible) return;
+    for (let p = o; p; p = p.parent) {
+      if (skipRoot && p === root) break;
+      if (!p.visible) return;
+    }
     const g = o.geometry;
     if (!g?.attributes?.position || (g.morphAttributes && Object.keys(g.morphAttributes).length)) return;
     if (g.attributes.position.count > 60000) return; // arazi gibi dev parçalar kendi başına
+    list.push(o);
+  });
+  let n = 0;
+  for (const o of list) {
     o.getWorldPosition(wp);
-    const geo = bakeGeo(g, o.matrixWorld);
+    const geo = bakeGeo(o.geometry, o.matrixWorld);
     const cm = canonMat(o.material, geo);
     const lc = lod.classify(o);
     const key = `${lc ? `L${lc}` : `${Math.floor(wp.x / 96)},${Math.floor(wp.z / 96)}`}|${cm.key}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}|${o.renderOrder}`;
@@ -195,14 +212,15 @@ function mergeOuter(root) {
     }
     b.geos.push(geo);
     remove.push(o);
-  });
+    if (++n % every === 0) yield;
+  }
   remove.forEach((o) => o.parent?.remove(o));
   const out = new THREE.Group();
   out.name = 'merged_outer';
-  buckets.forEach((b) => {
+  for (const b of buckets.values()) {
     const merged = mergeGeometries(b.geos, false);
     b.geos.forEach((g) => g.dispose());
-    if (!merged) return;
+    if (!merged) continue;
     const m = new THREE.Mesh(merged, b.mat);
     m.castShadow = b.cast;
     m.receiveShadow = b.receive;
@@ -212,7 +230,8 @@ function mergeOuter(root) {
     if (b.cell) m.userData.pcell = `o${b.cell}`; // v232: uzak şehir katmanı — parçanın karesi
     lodTag(m, b.lodCell);
     out.add(m);
-  });
+    yield;
+  }
   lod.boxes().forEach((m) => out.add(m));
   return out;
 }
@@ -693,8 +712,45 @@ export function mergeVenue(v) {
 // =============================================================================
 // Kurulum adımları — mobilde aralarda tarayıcıya nefes aldırılır (uzun donma / ANR olmasın)
 // =============================================================================
-function worldSteps(W, mobile) {
+// =============================================================================
+// v234 — BÖLGELER: dış dünyanın en ağır yerleri açılışta kurulmaz.
+//  • yakın bölgeler (şehre < 800 m): oyuncu doğup etrafına baktıktan sonra, telefon boştayken teker teker
+//  • uzak bölgeler: sadece oyuncu yaklaşınca / oraya ışınlanınca (şehirde gezen oyuncunun belleğine hiç girmez)
+// Köyler, karargah bölgesi, maden, teknoloji üssü, küçük cepler ve köy yolları eskisi gibi açılışta
+// (hepsi birlikte birkaç ms; karargah / hikâye / hayvanlar bunlara bağlı). Yol tarifi, iş rotaları, zemin
+// yüksekliği, harita simgeleri binalardan bağımsız verilerle çalışır (roadsideGeo, route, townLayout).
+// =============================================================================
+export const LAZY_PADS = ['pist_giris', 'pist', 'benzin_gidis', 'dinlenme', 'benzin_donus'];
+export const NEAR_REGION_M = 800;
+// acil kapatma (tek cihaz): localStorage 'neon.noLazy' = '1' → her şey eskisi gibi açılışta
+export function lazyWorld() {
+  try {
+    return localStorage.getItem('neon.noLazy') !== '1';
+  } catch {
+    return true;
+  }
+} // şehre bundan yakınsa arka planda kurulur, uzaksa gidilince
+function regionList() {
+  const pads = rsGeo().pads;
+  const edge = (x, z) => Math.hypot(Math.max(BOUNDS.x0 - x, 0, x - BOUNDS.x1), Math.max(-200 - z, 0, z - BOUNDS.z1));
+  const out = LAZY_PADS.map((key) => pads.find((p) => p.key === key))
+    .filter(Boolean)
+    .map((p) => ({ key: p.key, kind: 'pad', x: p.mx, z: p.mz, r: p.r || 60, built: false }));
+  const tc = fromTown(0, (TOWN.zf + TOWN.zb) / 2);
+  out.push({ key: 'kervankent', kind: 'town', x: tc.x, z: tc.z, r: Math.hypot(TOWN.half, (TOWN.zb - TOWN.zf) / 2) + 20, built: false });
+  out.forEach((g) => (g.near = edge(g.x, g.z) < NEAR_REGION_M));
+  return out;
+}
+// kurulmamış Kervankent'in yerini tutan (binasız) kasaba: harita / iş verisi aynı
+function townStub() {
+  const root = new THREE.Group();
+  root.name = 'kervankent_bos';
+  return { root, kits: [], venues: [], otogar: null, bay: { ...TOWN_LAYOUT.bay }, lots: TOWN_LAYOUT.lots.map((l) => ({ ...l })), pois: TOWN_LAYOUT.pois.map((q) => ({ ...q })), H: TOWN_LAYOUT.H, Z0: TOWN_LAYOUT.Z0, Z1: TOWN_LAYOUT.Z1, ST: TOWN_LAYOUT.ST, stub: true };
+}
+function worldSteps(W, mobile, lazy = false) {
   const S = [];
+  W.lazy = Boolean(lazy);
+  W.regions = lazy ? regionList() : [];
   const step = (pct, fn) => S.push([pct, fn]);
   step(12, () => {
     W.city = buildCity();
@@ -785,14 +841,14 @@ function worldSteps(W, mobile) {
     });
   });
   step(82, () => {
-    const town = buildTown();
+    const town = lazy ? townStub() : buildTown(); // v234: Kervankent gidilince kurulur
     W.town = town;
     W.outerRoot.add(town.root);
     W.outerKits.push(...town.kits);
     W.townBay = town.bay;
   });
   step(90, () => {
-    const rs = buildRoadside((x, z) => W.groundAt(x, z));
+    const rs = buildRoadside((x, z) => W.groundAt(x, z), { skip: lazy ? new Set(LAZY_PADS) : null }); // v234
     W.rs = rs;
     W.outerRoot.add(rs.root);
     W.outerKits.push(...rs.kits);
@@ -805,9 +861,9 @@ function worldSteps(W, mobile) {
   return S;
 }
 // mobilde adımlar arasında tarayıcıya nefes aldırılır (uzun donma / "uygulama yanıt vermiyor" olmasın)
-export async function prepareCityWorld({ mobile = false, onStep = null } = {}) {
+export async function prepareCityWorld({ mobile = false, onStep = null, lazy = false } = {}) {
   const W = { mobile };
-  for (const [pct, fn] of worldSteps(W, mobile)) {
+  for (const [pct, fn] of worldSteps(W, mobile, lazy)) {
     fn();
     onStep?.(pct);
     await new Promise((r) => setTimeout(r, 0));
@@ -815,10 +871,46 @@ export async function prepareCityWorld({ mobile = false, onStep = null } = {}) {
   return W;
 }
 // fotoğraf motoru (CityPhoto) gibi bekleyemeyen yerler için tek seferde
-export function prepareCityWorldSync({ mobile = false } = {}) {
+export function prepareCityWorldSync({ mobile = false, lazy = false } = {}) {
   const W = { mobile };
-  worldSteps(W, mobile).forEach(([, fn]) => fn());
+  worldSteps(W, mobile, lazy).forEach(([, fn]) => fn());
   return W;
+}
+
+// v234 — bir bölgeyi kur (sadece nesneler; dünyaya / motora eklemek ayrı: önce finish ÖNCESİ prebuild,
+// sonra attachRegionWorld). Dönüş: { kind, kits, venues, npcs, group(s) }
+export function buildRegion(W, key) {
+  const g = W.regions?.find((q) => q.key === key);
+  if (!g || g.built) return null;
+  g.built = true;
+  if (g.kind === 'town') {
+    const t = buildTown();
+    return { key, kind: 'town', town: t, kits: t.kits, venues: [...(t.otogar ? [t.otogar] : []), ...(t.venues || [])], groups: [t.root] };
+  }
+  const p = rsGeo().pads.find((q) => q.key === key);
+  const r = buildRoadsidePad(p, (x, z) => W.groundAt(x, z), null);
+  return { key, kind: 'pad', pad: p, kits: r.kits, venues: r.venues, npcs: r.npcs, groups: [r.group] };
+}
+// v234 — dünya kurulmadan (finishCityWorld'den ÖNCE) bölgeyi eskisi gibi baştan dünyaya kat: doğma noktası
+// (pist) gibi ilk anda gereken bölgeler. Sonuç açılışta kurulmuş olmasından farksız.
+export function prebuildRegion(W, key) {
+  if (W.finished) return false;
+  const b = buildRegion(W, key);
+  if (!b) return false;
+  if (b.kind === 'town') {
+    W.outerRoot.remove(W.town.root);
+    W.town = b.town;
+    W.outerRoot.add(b.town.root);
+    W.outerKits.push(...b.town.kits);
+    W.townBay = b.town.bay;
+  } else {
+    W.rs.root.add(b.groups[0]);
+    W.rs.kits.push(...b.kits);
+    W.rs.npcs.push(...b.npcs);
+    W.rs.venues.push(...b.venues);
+    W.outerKits.push(...b.kits);
+  }
+  return true;
 }
 
 // =============================================================================
@@ -826,11 +918,11 @@ export function prepareCityWorldSync({ mobile = false } = {}) {
 // =============================================================================
 export function finishCityWorld(W, scene) {
   const { city, venues } = W;
+  W.finished = true; // v234: bundan sonra bölgeler attachRegionWorld ile eklenir
   scene.add(W.outerRoot);
   scene.updateMatrixWorld(true);
   // Kervankent otogarı: içi gezilebilir mekân (kasaba grubunda; dünya konumu matristen)
-  if (W.town?.otogar) {
-    const v = W.town.otogar;
+  const regTown = (v) => {
     const c = v.root.localToWorld(new V(v.room.cx, 0, v.room.cz));
     v.wx = c.x;
     v.wz = c.z;
@@ -838,19 +930,9 @@ export function finishCityWorld(W, scene) {
     v.y0 = TOWN.y;
     v.town = true;
     venues.push(v);
-  }
-  // v221: Kervankent'in içine girilen diğer mekânları (benzinlik marketi, camii)
-  (W.town?.venues || []).forEach((v) => {
-    const c = v.root.localToWorld(new V(v.room.cx, 0, v.room.cz));
-    v.wx = c.x;
-    v.wz = c.z;
-    v.ry = TOWN.ry + v.townFace;
-    v.y0 = TOWN.y;
-    v.town = true;
-    venues.push(v);
-  });
+  };
   // v157.4: yol üstü mekânlar (Neon Petrol marketleri) — cebin grubunda; dünya konumu matristen
-  (W.rs.venues || []).forEach((v) => {
+  const regRs = (v) => {
     const c = v.root.localToWorld(new V(v.room.cx, 0, v.room.cz));
     const o = v.root.getWorldPosition(new V());
     v.wx = c.x;
@@ -858,7 +940,11 @@ export function finishCityWorld(W, scene) {
     v.ry = v.pad.ry + v.padRy;
     v.y0 = o.y;
     venues.push(v);
-  });
+  };
+  if (W.town?.otogar) regTown(W.town.otogar);
+  // v221: Kervankent'in içine girilen diğer mekânları (benzinlik marketi, camii)
+  (W.town?.venues || []).forEach(regTown);
+  (W.rs.venues || []).forEach(regRs);
   // kasaba / cep / orman engelleri
   const townSolids = collectSolids(W.town.kits);
   const rsSolids = collectSolids(W.rs.kits);
@@ -874,18 +960,19 @@ export function finishCityWorld(W, scene) {
     if (z > TOWN.zb - 2 && Math.abs(x) < ROAD_HALF + 1) return false;
     return Math.abs(x) > H + 3 || z < TOWN.zf - 3 || z > TOWN.zb + 3;
   });
-  townSolids.forEach((s) => {
+  const rasterTown = (list) => list.forEach((s) => {
     const p = toTown(s.x, s.z);
     const o = { x: p.x, z: p.z, hw: s.hw, hd: s.hd, yaw: s.yaw - TOWN.ry, ell: s.ell };
     if (CAR_TREES.has(s.key)) townGrid.raster({ ...o, hw: Math.max(o.hw, 0.4), hd: Math.max(o.hd, 0.4), ell: true }); // v161: ağaç araca engel
     else if (!(s.item && s.item !== 'araba' && Math.min(s.hw, s.hd) < 1.2)) townGrid.raster(o);
     if (!s.car) walkTown.raster(o);
   });
+  rasterTown(townSolids);
   rsGeo().pads.forEach((p) => {
     p.grid = makeGrid(p.x0 - 2, p.z0 - 2, p.x1 + 2, p.z1 + 2, () => false);
     p.walk = makeGrid(p.x0 - 2, p.z0 - 2, p.x1 + 2, p.z1 + 2, () => false);
   });
-  rsSolids.forEach((s) => {
+  const rasterRs = (list) => list.forEach((s) => {
     const p = padAt(s.x, s.z, 3);
     if (!p) return;
     const l = toPad(p, s.x, s.z);
@@ -894,6 +981,7 @@ export function finishCityWorld(W, scene) {
     else if (!(s.item && s.item !== 'araba' && Math.min(s.hw, s.hd) < 1.2)) p.grid.raster(o);
     if (!s.car) p.walk.raster(o);
   });
+  rasterRs(rsSolids);
   const parkGrid = makeGrid(PARK.x0, PARK.z0, PARK.x1, PARK.z1 + 1, (x, z) => !inPark(x, z) || inPond(x, z, 0.72));
   parkSolids.forEach((s) => !s.car && inPark(s.x, s.z, 3) && parkGrid.raster(s));
   W.parkGrid = parkGrid;
@@ -1172,19 +1260,21 @@ export function finishCityWorld(W, scene) {
 
   // --- mekân kapıları (yaklaşınca açılır), otomatik garaj kepenkleri --------------------------
   W.doorObjs = [];
-  venues.forEach((v) => (v.doors || []).forEach((o) => {
+  const addDoors = (v) => (v.doors || []).forEach((o) => {
     if (!o?.userData?.ctl?.tick) return;
     if (v.isolated || v.closedShop) return; // v158: karargah kapısı kendiliğinden açılmaz (düğmeyle girilir) · v159: kapalı dükkân
     const p = o.getWorldPosition(new V());
     W.doorObjs.push({ ctl: o.userData.ctl, x: p.x, z: p.z });
-  }));
+  });
+  venues.forEach(addDoors);
   W.garages = [];
-  venues.forEach((v) => {
+  const addGarage = (v) => {
     if (!v.garage) return;
     const o = v.garage.obj;
     const p = o.getWorldPosition(new V());
     W.garages.push({ ...v.garage, x: p.x, z: p.z, ry: v.ry, base: o.position.y, open: 0, want: 0 });
-  });
+  };
+  venues.forEach(addGarage);
   W.garageBlock = (x, z, r) => {
     for (const g of W.garages) {
       if (g.open > 0.85) continue;
@@ -1226,11 +1316,57 @@ export function finishCityWorld(W, scene) {
   // --- yol üstü / park / köy NPC'leri (dünya koordinatı) -------------------------------------
   W.npcDefs = [];
   let ni = 0;
-  W.rs.npcs.forEach((n) => {
+  const rsNpcDef = (n, id) => {
     const w = n.world ? { x: n.x, z: n.z } : fromPad(n.pad, n.x, n.z);
     const y = n.world ? n.y + 0.02 : n.pad.yAt(n.x, n.z) + 0.02;
-    W.npcDefs.push({ id: `npc_dis_${ni++}`, name: n.name, av: n.av, x: w.x, z: w.z, y, lines: n.lines || [], left: Boolean(n.left), ...(Number.isFinite(n.yaw) ? { yaw: n.yaw + (n.world ? 0 : n.pad.ry || 0) } : {}), ...(n.still ? { still: true } : {}) }); // v222: yön + sabit duruş (festival satıcıları)
-  });
+    return { id, name: n.name, av: n.av, x: w.x, z: w.z, y, lines: n.lines || [], left: Boolean(n.left), ...(Number.isFinite(n.yaw) ? { yaw: n.yaw + (n.world ? 0 : n.pad.ry || 0) } : {}), ...(n.still ? { still: true } : {}) }; // v222: yön + sabit duruş (festival satıcıları)
+  };
+  W.rs.npcs.forEach((n) => W.npcDefs.push(rsNpcDef(n, `npc_dis_${ni++}`)));
+
+  // v234 — finish SONRASI kurulan bölgeyi dünyaya kat (açılışta kurulmuş gibi: mekânlar, engel ızgaraları,
+  // kapılar, garajlar, NPC tanımları). Bölgenin grubu dış dünyaya eklenir. Dönüş: yeni mekânlar + NPC tanımları.
+  W.attachRegionWorld = (b) => {
+    const newVenues = [];
+    const newNpcs = [];
+    if (b.kind === 'town') {
+      W.outerRoot.remove(W.town.root);
+      W.town = b.town;
+      W.townBay = b.town.bay;
+      W.outerRoot.add(b.town.root);
+      W.outerRoot.updateMatrixWorld(true);
+      const n0 = venues.length;
+      if (b.town.otogar) regTown(b.town.otogar);
+      (b.town.venues || []).forEach(regTown);
+      newVenues.push(...venues.slice(n0));
+      const sol = collectSolids(b.town.kits);
+      W.townSolids.push(...sol);
+      rasterTown(sol);
+    } else {
+      W.rs.root.add(b.groups[0]);
+      W.rs.root.updateMatrixWorld(true);
+      W.rs.kits.push(...b.kits);
+      W.rs.npcs.push(...b.npcs);
+      W.rs.venues.push(...b.venues);
+      const n0 = venues.length;
+      b.venues.forEach(regRs);
+      newVenues.push(...venues.slice(n0));
+      const sol = collectSolids(b.kits);
+      W.rsSolids.push(...sol);
+      rasterRs(sol);
+      b.npcs.forEach((n, i) => {
+        const d = rsNpcDef(n, `npc_dis_${b.key}_${i}`);
+        W.npcDefs.push(d);
+        newNpcs.push(d);
+      });
+    }
+    newVenues.forEach((v) => {
+      addDoors(v);
+      addGarage(v);
+    });
+    const g = W.regions.find((q) => q.key === b.key);
+    if (g) g.attached = true;
+    return { venues: newVenues, npcDefs: newNpcs };
+  };
   [
     { name: 'Koşucu Elif', x: 60, z: -224, av: { gender: 'kadin', clothing: 'tshirt', clothColor: '#ff3fa0', pantsColor: '#1a1a1a' }, lines: ['Halka parkur tam 1 km!', 'Sabah koşusu gibisi yok.'] },
     { name: 'Emekli Nuri', x: -46, z: -298, av: { clothing: 'jacket', clothColor: '#6b5a44', hat: 'cap', hatColor: '#3a3226', facialHair: 'mustache', hairColor: '#d8d2c4', pantsColor: '#3a3226' }, lines: ['Mangal yakmayı unutma, yasak değil burada.', 'Karacalar sabah erken çıkar.'] },
@@ -1286,6 +1422,28 @@ export function finishCityWorld(W, scene) {
   return W;
 }
 // motor kitlerden ışık / koltuk / NPC topladıktan SONRA çağrılır
+// v234 — sonradan kurulan bölgenin statik parçaları (açılıştaki mergeCityWorld ile aynı kurallarla) birleştirilir
+export function mergeRegion(W, b) {
+  const it = mergeRegionSteps(W, b);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
+}
+// adım adım (her ~120 parçada / her birleşik grupta bir durur); bölgenin grubu gizliyken de çalışır
+export function* mergeRegionSteps(W, b) {
+  b.kits.forEach((k) => k.dynamic.traverse((o) => (o.userData.dyn = true)));
+  const out = [];
+  for (const g of b.groups) {
+    g.updateMatrixWorld(true);
+    const m = yield* mergeOuterSteps(g, { skipRoot: true });
+    m.name = `merged_${b.key}`;
+    m.visible = g.visible;
+    W.outerRoot.add(m);
+    m.updateMatrixWorld(true);
+    out.push(m);
+  }
+  return out;
+}
 export function mergeCityWorld(W, scene) {
   W.outerKits.forEach((k) => k.dynamic.traverse((o) => (o.userData.dyn = true)));
   const merged = mergeOuter(W.outerRoot);

@@ -37,6 +37,13 @@ import { PHOTO_NPCS, PHOTO_NPC_NEAR, isPhotoNpc } from './storyNpcs.js'; // v168
 const num = (v, min, max) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : null);
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
+// v234: yerde yatan oyuncunun gövdesi [x, y, z, qx, qy, qz, qw] — kişinin 4 m içinde, makul yükseklikte, birim dörtlü
+export function rgOk(rg, x, z) {
+  if (!Array.isArray(rg) || rg.length !== 7 || !rg.every((v) => typeof v === 'number' && Number.isFinite(v))) return false;
+  if (Math.hypot(rg[0] - x, rg[2] - z) > 4 || rg[1] < -6 || rg[1] > 300) return false;
+  const l = Math.hypot(rg[3], rg[4], rg[5], rg[6]);
+  return l > 0.9 && l < 1.1;
+}
 
 // v147.1: oyunun veritabanı adresi önce (FIREBASE_CONFIG'teki adres europe-west1
 // örneği için yanlış olabiliyordu → kayıtlar bulunamıyor, "şehirde olmalısın" hatası)
@@ -281,6 +288,8 @@ export function createCityPhoto({ db, rtdb, HttpsError, assertCanSpeak, isProduc
         ...car,
         ...(em ? { e: em } : {}),
         ...(typeof q.h === 'string' && isProduct(q.h) ? { h: q.h } : {}),
+        // v234: yere düşmüş / fırlamış oyuncunun gövdesi (konum + yön) — sadece görüntü, kişinin yanında olmalı
+        ...(!car.c && rgOk(q.rg, x, z) ? { rg: [r2(q.rg[0]), r2(q.rg[1]), r2(q.rg[2]), r3(q.rg[3]), r3(q.rg[4]), r3(q.rg[5]), r3(q.rg[6])] } : {}),
         ...(num(q.px, -3200, 3200) !== null && num(q.pz, -3200, 3200) !== null && Math.hypot(q.px - x, q.pz - z) < 4 ? { px: r2(q.px), pz: r2(q.pz) } : {}),
         said,
       });

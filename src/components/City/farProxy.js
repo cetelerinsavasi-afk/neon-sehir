@@ -27,7 +27,9 @@ const GROUND_SKIP = 0.6; // grubun zemininden bu kadar yükseğe kadar yukarı b
 const TILE = 128; // parça boyu (m): kamera dışı / tamamen gerçeği çizilen parça hiç çizilmez
 
 const texAvg = new Map();
-// dokunun ortalama rengi (doğrusal) — 8×8'e küçültülerek
+// dokunun ortalama rengi (doğrusal). v235: yarıya yarıya küçültülür (her adım 2×2'nin tam ortalaması) — eskiden
+// tek seferde 8×8'e küçültülüyordu: tarayıcı birkaç noktadan örnekleyip pencere çerçevesine / çizgiye denk
+// geliyor, renk griye ya da koyuya kayıyordu (şeftali bina gri, cam kule siyah görünüyordu)
 function avgTex(map) {
   const src = map?.source;
   if (!src) return null;
@@ -35,26 +37,51 @@ function avgTex(map) {
   let out = null;
   try {
     const img = map.image;
-    if (img && (img.width || img.videoWidth) && typeof document !== 'undefined') {
-      const c = document.createElement('canvas');
-      c.width = 8;
-      c.height = 8;
-      const g = c.getContext('2d', { willReadFrequently: true });
-      g.drawImage(img, 0, 0, 8, 8);
-      const d = g.getImageData(0, 0, 8, 8).data;
+    let w = img?.width || img?.videoWidth || 0;
+    let h = img?.height || img?.videoHeight || 0;
+    if (w && h && typeof document !== 'undefined') {
+      let cur = img;
+      // önce en çok 256'ya (tek adım, tam bölünür değilse de çok az fark), sonra yarıya yarıya 4'e kadar
+      const fit = Math.min(1, 256 / Math.max(w, h));
+      if (fit < 1) {
+        const c0 = document.createElement('canvas');
+        c0.width = Math.max(1, Math.round(w * fit));
+        c0.height = Math.max(1, Math.round(h * fit));
+        const g0 = c0.getContext('2d');
+        g0.imageSmoothingQuality = 'high';
+        g0.drawImage(cur, 0, 0, c0.width, c0.height);
+        cur = c0;
+        w = c0.width;
+        h = c0.height;
+      }
+      while (w > 4 || h > 4) {
+        const nw = Math.max(1, w >> 1);
+        const nh = Math.max(1, h >> 1);
+        const c1 = document.createElement('canvas');
+        c1.width = nw;
+        c1.height = nh;
+        const g1 = c1.getContext('2d');
+        g1.imageSmoothingQuality = 'high';
+        g1.drawImage(cur, 0, 0, w, h, 0, 0, nw, nh);
+        cur = c1;
+        w = nw;
+        h = nh;
+      }
+      const d = cur.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
       let r = 0;
       let gg = 0;
       let b = 0;
       let n = 0;
       for (let i = 0; i < d.length; i += 4) {
-        if (d[i + 3] < 40) continue;
-        r += d[i];
-        gg += d[i + 1];
-        b += d[i + 2];
+        const a = d[i + 3] / 255;
+        if (a < 0.15) continue;
+        r += d[i] / a;
+        gg += d[i + 1] / a;
+        b += d[i + 2] / a;
         n += 1;
       }
       if (n) {
-        const col = new THREE.Color().setRGB(r / n / 255, gg / n / 255, b / n / 255, THREE.SRGBColorSpace);
+        const col = new THREE.Color().setRGB(Math.min(1, r / n / 255), Math.min(1, gg / n / 255), Math.min(1, b / n / 255), THREE.SRGBColorSpace);
         out = [col.r, col.g, col.b];
       }
     }
@@ -95,7 +122,18 @@ function matInfo(m) {
   if (m.isMeshBasicMaterial && !m.map) glow = 1; // ışık almayan düz renk (neon şerit)
   // pencereli cephe dokusu (kit.facadeMat: doku + gece ışık haritası)
   const win = Boolean(m.emissiveMap && m.map) || Boolean(m.userData?.facade);
-  return { c, win, glow };
+  // v235: gündüz de kendi ışığı olan cephe (cam kuleler: ışık haritası × şiddet) — taban rengin katı olarak
+  let em = 0;
+  if (m.emissiveMap && m.emissive && !glow) {
+    const a = avgTex(m.emissiveMap);
+    const k = m.emissiveIntensity ?? 1;
+    if (a) {
+      const le = (a[0] * m.emissive.r + a[1] * m.emissive.g + a[2] * m.emissive.b) * k;
+      const lc = c[0] + c[1] + c[2];
+      if (lc > 0.01) em = Math.min(3, le / lc);
+    }
+  }
+  return { c, win, glow, em };
 }
 const normK = (arr, normalized) => {
   if (!normalized) return 1;
@@ -214,7 +252,8 @@ export function createFarProxy(groups) {
       const info = matInfo(mats[0]);
       if (!info) continue;
       const base = info.c;
-      const flag = (info.win ? 1 : 0) | (info.glow ? 2 : 0);
+      // bayraklar: 1 pencere, 2 ışıyan; 4'ün katları = kendi ışığı (taban rengin em katı, 0.05 adımla)
+      const flag = (info.win ? 1 : 0) | (info.glow ? 2 : 0) | (Math.min(60, Math.round((info.em || 0) * 20)) << 2);
       const ca = mats[0]?.vertexColors ? g.attributes.color : null;
       const cArr = ca && !ca.isInterleavedBufferAttribute ? ca.array : null;
       const cK = cArr ? normK(cArr, ca.normalized) : 1;
@@ -309,8 +348,12 @@ export function createFarProxy(groups) {
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
+          vec3 selfEm = vec3(0.0);
           {
             float fl = floor(vFlag + 0.5);
+            float emK = floor(fl / 4.0);
+            fl -= emK * 4.0;
+            selfEm = diffuseColor.rgb * (emK * 0.05);
             // ışıyan parça (neon, tabela): gece kendi rengiyle parlar
             if (fl >= 2.0) {
               totalEmissiveRadiance += diffuseColor.rgb * (0.35 + 0.65 * uNight);
@@ -328,16 +371,18 @@ export function createFarProxy(groups) {
                 float wy = 1.0 - smoothstep(0.2 - fw.y, 0.2 + fw.y, f.y);
                 float fade = 1.0 - clamp(max(fw.x, fw.y) * 2.2 - 0.3, 0.0, 1.0);
                 float win = wx * wy * fade;
-                diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.48, 0.58), win * 0.85);
+                // v235: ortalama renk pencereleri zaten içeriyor → duvar biraz açılır, pencere koyulaşır (ortalama korunur)
+                diffuseColor.rgb *= mix(vec3(1.07), vec3(0.7, 0.74, 0.82), win);
                 vec2 cid = floor(q);
                 float on = step(0.58, fract(sin(dot(cid, vec2(12.9898, 78.233))) * 43758.5453));
                 totalEmissiveRadiance += vec3(1.0, 0.74, 0.42) * (win * on * uNight * 0.9);
               }
             }
+            totalEmissiveRadiance += selfEm;
           }`,
         );
     };
-    mat.customProgramCacheKey = () => 'farProxy-v3';
+    mat.customProgramCacheKey = () => 'farProxy-v4';
     root = new THREE.Group();
     root.name = 'far_proxy';
     root.matrixAutoUpdate = false;

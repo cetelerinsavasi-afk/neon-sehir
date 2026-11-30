@@ -3666,6 +3666,9 @@ export function installExtras(ctx) {
   };
 
   return {
+    roofsDirty: () => {
+      RO = null; // v234: yeni kurulan bölgenin çatıları bir sonraki sorguda taranır
+    },
     presence,
     remoteFig,
     remoteSkate,

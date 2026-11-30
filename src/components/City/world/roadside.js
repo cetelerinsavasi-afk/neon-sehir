@@ -2028,7 +2028,36 @@ function buildPier(root, kits, groundAt, npcs) {
   signPost(kit, 'gol_iskele_t', 'KUĞU İSKELESİ', -W - 0.7, Y - 0.25, L0 + 0.6, PI, { bg: '#5e4630', h: 0.45, pole: 1.6 });
 }
 
-export function buildRoadside(groundAt = () => 0) {
+// v234 — BİR CEBİ KUR (yol üstü bölgesi): açılışta ya da oyuncu oraya gidince (bkz. outerWorld › bölgeler).
+// Sonuç buildRoadside'ın o cep için yaptığının aynısı: kit(ler), NPC'ler, mekânlar, cebin bölgeleri.
+export function buildRoadsidePad(p, groundAt = () => 0, parent = null) {
+  const kits = [];
+  const npcs = [];
+  const venues = [];
+  const kit = new Kit(`cep_${p.key}`);
+  kit.group.position.set(p.cx, p.y0, p.cz);
+  kit.group.rotation.y = p.ry;
+  if (parent) parent.add(kit.group); // eskisi gibi: önce yerine konur, sonra kurulur
+  kits.push(kit);
+  const ctx = { npc: [], animals: [], venues: [] };
+  p.groundAt = groundAt; // v219: cep kenarı şevleri araziye insin
+  const fn = B[p.kind];
+  p.zones = fn ? fn(kit, p, ctx) || [] : [];
+  p.kit = kit;
+  p.kantarSign = ctx.kantarSign || null;
+  ctx.npc.forEach((n) => npcs.push({ ...n, pad: p }));
+  p.animals = ctx.animals;
+  // v157.4: yol üstü mekânlar (benzinlik marketi) — kitleri cebin engellerine katılır
+  ctx.venues.forEach((v) => {
+    v.pad = p;
+    kits.push(...v.kits);
+    venues.push(v);
+  });
+  p.built = true;
+  return { group: kit.group, kits, npcs, venues };
+}
+// skip: bu anahtarlardaki cepler şimdi kurulmaz (v234: oyuncu oraya gidince buildRoadsidePad ile)
+export function buildRoadside(groundAt = () => 0, { skip = null } = {}) {
   const { pads, branches } = geo();
   const root = new THREE.Group();
   root.name = 'yol_ustu';
@@ -2036,25 +2065,14 @@ export function buildRoadside(groundAt = () => 0) {
   const npcs = [];
   const rsVenues = [];
   pads.forEach((p) => {
-    const kit = new Kit(`cep_${p.key}`);
-    kit.group.position.set(p.cx, p.y0, p.cz);
-    kit.group.rotation.y = p.ry;
-    root.add(kit.group);
-    kits.push(kit);
-    const ctx = { npc: [], animals: [], venues: [] };
-    p.groundAt = groundAt; // v219: cep kenarı şevleri araziye insin
-    const fn = B[p.kind];
-    p.zones = fn ? fn(kit, p, ctx) || [] : [];
-    p.kit = kit;
-    p.kantarSign = ctx.kantarSign || null;
-    ctx.npc.forEach((n) => npcs.push({ ...n, pad: p }));
-    p.animals = ctx.animals;
-    // v157.4: yol üstü mekânlar (benzinlik marketi) — kitleri cebin engellerine katılır
-    ctx.venues.forEach((v) => {
-      v.pad = p;
-      kits.push(...v.kits);
-      rsVenues.push(v);
-    });
+    if (skip?.has(p.key)) {
+      p.built = false;
+      return;
+    }
+    const r = buildRoadsidePad(p, groundAt, root);
+    kits.push(...r.kits);
+    npcs.push(...r.npcs);
+    rsVenues.push(...r.venues);
   });
   buildPier(root, kits, groundAt, npcs);
   // köy yolları + otoyolda sapak tabelası
