@@ -68,7 +68,9 @@ const B = (g, w, h, d, c, x = 0, y = 0, z = 0, o) => add(g, new THREE.BoxGeometr
 const LP = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
 const sg = (n, cap) => (LP ? Math.min(n, cap) : n);
 const Cy = (g, r, h, c, x = 0, y = 0, z = 0, o, seg = 18, rt) => add(g, new THREE.CylinderGeometry(rt ?? r, r, h, sg(seg, 12)), mm(c, o), x, y + h / 2, z);
-const Sp = (g, r, c, x = 0, y = 0, z = 0, o, seg = 16) => add(g, new THREE.SphereGeometry(r, sg(seg, 12), Math.max(8, (sg(seg, 12) * 0.75) | 0)), mm(c, o), x, y, z);
+const Sp = (g, r, c, x = 0, y = 0, z = 0, o, seg = 16) => add(g, new THREE.SphereGeometry(r, sg(seg, 12), Math.max(LP ? 4 : 8, (sg(seg, 12) * 0.75) | 0)), mm(c, o), x, y, z);
+// v236: telefonda küçük ürünler (kutu, cips paketi) daha az dilimli — 4–10 cm'lik nesnede fark görünmez
+const ps = (n, lp) => (LP ? lp : n);
 const Co = (g, r, h, c, x = 0, y = 0, z = 0, o, seg = 16) => add(g, new THREE.ConeGeometry(r, h, seg), mm(c, o), x, y + h / 2, z);
 const To = (g, r, t, c, x = 0, y = 0, z = 0, o, arc = PI * 2) => add(g, new THREE.TorusGeometry(r, t, 8, 32, arc), mm(c, o), x, y, z);
 const Pl = (g, w, h, m, x = 0, y = 0, z = 0) => {
@@ -344,16 +346,16 @@ export function productMesh(g, kind, x, y, z, s = 1, ry = 0) {
   const p = sub(g, x, y, z, ry);
   p.scale.setScalar(s);
   if (kind === 'kola') {
-    Cy(p, 0.04, 0.17, L.c, 0, 0, 0, null, 12);
-    Cy(p, 0.041, 0.05, L.band, 0, 0.07, 0, null, 12);
-    Cy(p, 0.025, 0.05, L.c, 0, 0.17, 0, null, 10, 0.014);
-    Cy(p, 0.016, 0.02, '#f2f2f2', 0, 0.22, 0, null, 8);
+    Cy(p, 0.04, 0.17, L.c, 0, 0, 0, null, ps(12, 8));
+    Cy(p, 0.041, 0.05, L.band, 0, 0.07, 0, null, ps(12, 8));
+    Cy(p, 0.025, 0.05, L.c, 0, 0.17, 0, null, ps(10, 6), 0.014);
+    Cy(p, 0.016, 0.02, '#f2f2f2', 0, 0.22, 0, null, ps(8, 5));
   } else if (kind === 'cips') {
-    const bag = Sp(p, 0.08, L.c, 0, 0.11, 0, null, 12);
+    const bag = Sp(p, 0.08, L.c, 0, 0.11, 0, null, ps(12, 7));
     bag.scale.set(0.95, 1.35, 0.5);
     B(p, 0.15, 0.025, 0.05, L.band, 0, 0.21, 0);
     B(p, 0.15, 0.025, 0.05, L.band, 0, 0.0, 0);
-    Sp(p, 0.035, '#ffe08a', 0, 0.11, 0.035, null, 8).scale.set(1, 0.7, 0.3);
+    Sp(p, 0.035, '#ffe08a', 0, 0.11, 0.035, null, ps(8, 5)).scale.set(1, 0.7, 0.3);
   } else if (kind === 'cikolata') {
     B(p, 0.17, 0.045, 0.08, L.c, 0, 0, 0);
     B(p, 0.06, 0.047, 0.082, L.band, -0.04, 0, 0);
@@ -385,7 +387,7 @@ function marketShelfV92(g, ctx) {
       for (let x = x0; x <= x1 + 0.001; x += step) {
         productMesh(g, kind, x, y + 0.015, 0.06, 1);
         if (kind === 'cikolata' || kind === 'biskuvi') productMesh(g, kind, x, y + 0.015 + (kind === 'cikolata' ? 0.047 : 0.072), 0.06, 1);
-        else productMesh(g, kind, x, y + 0.015, -0.1, 1);
+        else if (!LP) productMesh(g, kind, x, y + 0.015, -0.1, 1); // v236: telefonda arka sıra yok (ön sıranın arkasında kalıyor)
       }
     });
     // raf etiketleri

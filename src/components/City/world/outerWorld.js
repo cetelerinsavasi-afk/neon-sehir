@@ -15,7 +15,7 @@ import { Kit, M } from '../kit.js';
 import { buildSea } from '../areas.js';
 import { nearest, frameAt, inTunnel, RAIL, LANE, TOWN, toTown, fromTown, inTownRect, LAKE, RIVER, TERRAIN, TAGS, LEN, ROAD_HALF, desertK } from './route.js';
 import { buildTerrain, buildRoad, buildTunnel, buildBridge, buildToll, buildSigns, buildTrees, buildDesertFlora, buildWater, buildHorizon, S_EXIT, GISES } from './world.js';
-import { buildTown } from './town.js';
+import { buildTown, buildTownSteps } from './town.js';
 import { buildRoadside, buildRoadsidePad } from './roadside.js';
 import { TOWN_LAYOUT } from './townLayout.js'; // v234: Kervankent'in binasız harita verisi
 import { Animals } from './animals.js';
@@ -688,7 +688,32 @@ export function buildVenueInt(v) {
   });
   v.intOn = true;
 }
-export function mergeVenue(v) {
+// v236 — telefonda (mekân içleri yakında kurulur) şehir dışı mekânın iç eşyaları baştan bırakılır: birleştirilecek
+// parçalar atılır (birleştirme yok: ~60 ms tasarruf), oyuncu yaklaşınca buildVenueInt birleşik hâlini kurar.
+// Kalanlar şehirdekiyle aynı: iç duvarlar, ışık / çarpışma işaretleri, hareketli / birleşmeyen parçalar.
+export function dropOuterInt(v) {
+  const root = v.int?.group;
+  if (!root) return 0;
+  const skip = new Set([...(v.lowInner || []), ...(v.stubs || [])]);
+  const remove = [];
+  const walk = (o, visible) => {
+    if (o !== root && (skip.has(o) || o.userData?.ctl?.tick || o.userData?.noMerge)) return;
+    const vis = visible && o.visible;
+    if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && vis) {
+      const g = o.geometry;
+      const mat = o.material;
+      const ok = mat && !Array.isArray(mat) && !mat.vertexColors && mat.visible !== false && !o.userData.pickOnly && !o.userData.blocker && g?.attributes?.position && !(g.morphAttributes && Object.keys(g.morphAttributes).length);
+      if (ok) remove.push(o);
+    }
+    if (!vis) return;
+    o.children.slice().forEach((c) => walk(c, vis));
+  };
+  walk(root, true);
+  remove.forEach((o) => o.parent?.remove(o));
+  v.intOn = false;
+  return remove.length;
+}
+export function mergeVenue(v, { noInt = false } = {}) {
   // v196: 3 katlı evin yapısı (kat / duvar / çatı grupları) kendi içinde birleşir; mobilya ve camlar ayrı
   if (v.ml) v.ml.groups.forEach((g) => {
     const was = g.visible;
@@ -705,7 +730,7 @@ export function mergeVenue(v) {
     mergeInPlace(g);
     g.visible = was;
   });
-  mergeInPlace(v.int.group, new Set([...v.lowInner, ...(v.stubs || [])]));
+  if (!noInt) mergeInPlace(v.int.group, new Set([...v.lowInner, ...(v.stubs || [])]));
   v.ml?.useMerge?.(mergeInPlace); // v196: pencere çerçeveleri (duvar başına ayrı birleşir, stil değişince yeniden)
 }
 
@@ -891,6 +916,15 @@ export function buildRegion(W, key) {
   const r = buildRoadsidePad(p, (x, z) => W.groundAt(x, z), null);
   return { key, kind: 'pad', pad: p, kits: r.kits, venues: r.venues, npcs: r.npcs, groups: [r.group] };
 }
+// v236 — bölgeyi adım adım kur (Kervankent: parsel başına bir adım; yol cebi tek adım). Dönüş buildRegion ile aynı.
+export function* buildRegionSteps(W, key) {
+  const g = W.regions?.find((q) => q.key === key);
+  if (!g || g.built) return null;
+  if (g.kind !== 'town') return buildRegion(W, key);
+  g.built = true;
+  const t = yield* buildTownSteps();
+  return { key, kind: 'town', town: t, kits: t.kits, venues: [...(t.otogar ? [t.otogar] : []), ...(t.venues || [])], groups: [t.root] };
+}
 // v234 — dünya kurulmadan (finishCityWorld'den ÖNCE) bölgeyi eskisi gibi baştan dünyaya kat: doğma noktası
 // (pist) gibi ilk anda gereken bölgeler. Sonuç açılışta kurulmuş olmasından farksız.
 export function prebuildRegion(W, key) {
@@ -922,7 +956,23 @@ export function finishCityWorld(W, scene) {
   scene.add(W.outerRoot);
   scene.updateMatrixWorld(true);
   // Kervankent otogarı: içi gezilebilir mekân (kasaba grubunda; dünya konumu matristen)
+  // v236: şehir dışı mekânların duvar / iç parçaları da şehirdekiler gibi kendi gruplarında birleşir. Eskiden
+  // sonradan eklendikleri için hiç birleşmiyordu: her yol benzinliğinin marketi ~4.100 ayrı parça (yaklaşınca
+  // ~4.100 çizim → telefonda kasma). İç grup o an gizliyse bile birleşir (gizli dal birleşmeye girmez).
+  const mergeOuterVenue = (v) => {
+    if (v.__merged) return;
+    v.__merged = true;
+    const ig = v.int?.group;
+    const was = ig ? ig.visible : true;
+    if (ig) ig.visible = true;
+    // telefonda (W.lazyInt): iç eşyalar baştan bırakılır, yaklaşınca birleşik kurulur (şehirdeki mekânlar gibi)
+    const drop = W.lazyInt && v.rebuild && !v.isolated && !v.ml && !v.noInt && ig;
+    mergeVenue(v, { noInt: Boolean(drop) });
+    if (drop) dropOuterInt(v);
+    if (ig) ig.visible = was;
+  };
   const regTown = (v) => {
+    mergeOuterVenue(v);
     const c = v.root.localToWorld(new V(v.room.cx, 0, v.room.cz));
     v.wx = c.x;
     v.wz = c.z;
@@ -933,6 +983,7 @@ export function finishCityWorld(W, scene) {
   };
   // v157.4: yol üstü mekânlar (Neon Petrol marketleri) — cebin grubunda; dünya konumu matristen
   const regRs = (v) => {
+    mergeOuterVenue(v);
     const c = v.root.localToWorld(new V(v.room.cx, 0, v.room.cz));
     const o = v.root.getWorldPosition(new V());
     v.wx = c.x;

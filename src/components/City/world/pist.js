@@ -6,7 +6,7 @@
 // =============================================================================
 import * as THREE from 'three';
 import { Kit as QN, M as J, glowMat as RN, canvasTex as MN, floorRep as LN, floorMat as IN } from '../kit.js';
-import { buildVehicle as GE } from '../vehicles.js';
+import { buildVehicleLite as GE } from '../vehicles.js'; // v236: sabit süs arabaları sade model
 import { buildVendor as oMe } from '../buildings.js';
 import { VENUES as fd } from '../../../../functions/venueLayouts.js';
 import {

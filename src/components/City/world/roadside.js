@@ -6,7 +6,7 @@
 // =============================================================================
 import * as THREE from 'three';
 import { Kit, M, glowMat, floorMat, floorRep, canvasTex } from '../kit.js';
-import { buildVehicle } from '../vehicles.js';
+import { buildVehicle, buildVehicleLite } from '../vehicles.js';
 import { ROAD_HALF, frameAt } from './route.js';
 import { geo, fromPad, toPad, BR_HALF, STABLES } from './roadsideGeo.js';
 import { paintBay } from '../jobBuildings.js';
@@ -139,7 +139,7 @@ function lampPost(kit, x, y, z, ry = 0) {
   kit.solid(x, z, 0.15, 0.15);
 }
 function parkVehicle(kit, id, x, y, z, yaw, mods = null) {
-  const v = buildVehicle(id, mods);
+  const v = buildVehicleLite(id, mods); // v236: sabit süs arabası sade model
   v.root.position.set(x, y, z);
   v.root.rotation.y = yaw;
   if (v.trailer) {
@@ -935,7 +935,7 @@ B.cete = (kit, p, ctx) => {
   // v157.4: hangarların içine taşan araba / kasa / varil / forklift yol bandına alındı
   // devrilmiş / tekerleksiz hurda arabalar (oyunun araç modelleri, paslı boya)
   [[-26, -8, 0.6, 1], [18, 8.2, -0.3, 6], [27, -7.5, 2.4, 3], [-27, 6.8, 1.2, 9]].forEach(([x, z, r, id], i) => {
-    const v = buildVehicle(id, { paint: rust[i % rust.length], finish: 'mat' });
+    const v = buildVehicleLite(id, { paint: rust[i % rust.length], finish: 'mat' });
     v.root.position.set(x, Y - 0.15, z);
     v.root.rotation.set(i % 2 ? 0.05 : -0.04, r, i === 2 ? 0.3 : 0.02);
     v.wheels?.forEach((w, k) => k % 2 === 0 && (w.spin.visible = false));

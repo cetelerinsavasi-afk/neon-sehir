@@ -20,7 +20,7 @@ import { createJobWorld } from './jobWorld.js';
 import { EngineSound } from './sound.js';
 import { createStadiumMatch, matchAvatar } from './stadiumMatch.js';
 // v157 — genişletilmiş dünya (otoyol, Kervankent, köyler, orman, kumsal) + girilebilir mekânlar
-import { bakeGeo, canonMat, makeLod, lodTag, dropVenueInt, buildVenueInt, swapVenueInt, prepareCityWorldSync, finishCityWorld, mergeCityWorld, buildRegion, prebuildRegion, mergeRegion, mergeRegionSteps, lazyWorld, LAZY_PADS, mergeVenue, buildAnimals, CITY_GRID, inOpenSea, VENUE_GAME_KEY, toRoom, fromRoom, VROOM, nearest as hwyNearest, inTunnel } from './world/outerWorld.js';
+import { bakeGeo, canonMat, makeLod, lodTag, dropVenueInt, buildVenueInt, swapVenueInt, prepareCityWorldSync, finishCityWorld, mergeCityWorld, buildRegion, buildRegionSteps, prebuildRegion, mergeRegion, mergeRegionSteps, lazyWorld, LAZY_PADS, mergeVenue, buildAnimals, CITY_GRID, inOpenSea, VENUE_GAME_KEY, toRoom, fromRoom, VROOM, nearest as hwyNearest, inTunnel } from './world/outerWorld.js';
 import { NEW_VENUES } from './world/layouts.js';
 import { HQ_CACHE } from './world/venues.js';
 import { Kit } from './kit.js';
@@ -1529,6 +1529,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     if (best && (bd < 12 || (bd < INT_IN && spd < 8.5))) buildVenueInt(best); // kare başına en fazla bir mekân
   }
   // v157 — şehrin dışı (arazi, otoyol, Kervankent, yol üstü, orman): ızgaralar + yardımcılar
+  W.lazyInt = LAZY_INT; // v236: şehir dışı mekânların içi de telefonda yakında kurulur (outerWorld › dropOuterInt)
   finishCityWorld(W, scene);
   venueExtraZones(true); // v158: yol üstü / kasaba mekânları burada eklenir (karargahlar dahil)
   (W.outerKits || []).forEach((k) => scanAtm(k.group));
@@ -1960,7 +1961,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       let done = false;
       const ts = performance.now();
       try {
-        done = proxy.step(IS_MOBILE ? 6 : 10);
+        done = proxy.step(IS_MOBILE ? (performance.now() < regionQ.bgStart ? 3 : 6) : 10); // v236: ilk ~30 sn kare başına daha az
         proxyCpu += performance.now() - ts;
       } catch (err) {
         console.warn('[uzak şehir] kurulamadı:', err);
@@ -2022,6 +2023,35 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     const res = W.attachRegionWorld(b);
     return { b, res, ms1: performance.now() - t0 };
   }
+  // v236: kurulumu bitmiş bölgeyi dünyaya kat (regionStage1'in ikinci yarısı)
+  function regionAttach(j, b) {
+    const t0 = performance.now();
+    j.bgen = null;
+    if (!b) return false;
+    b.groups.forEach((g) => (g.visible = false));
+    j.b = b;
+    j.res = W.attachRegionWorld(b);
+    j.ms1 += performance.now() - t0;
+    j.gen = mergeRegionSteps(W, b);
+    return true;
+  }
+  // süren işi hemen bitir (ışınlanma / fotoğraf): kurulum + birleştirme + 2. adım
+  function regionFinishNow(j) {
+    if (j.bgen) {
+      const t0 = performance.now();
+      let r = j.bgen.next();
+      while (!r.done) r = j.bgen.next();
+      j.ms1 += performance.now() - t0;
+      if (!regionAttach(j, r.value)) return;
+    }
+    if (j.gen) {
+      let r = j.gen.next();
+      while (!r.done) r = j.gen.next();
+      j.merged = r.value;
+      j.gen = null;
+    }
+    regionStage2(j);
+  }
   function regionStage2(job) {
     const { b, res } = job;
     const t0 = performance.now();
@@ -2063,7 +2093,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     // oyun başlamadan (ilk kare) hiç kurulmaz; soygun videosu / fotoğraf motoru kendiliğinden bölge kurmaz (sadece ensure)
     if (!W.lazy || snapshot || !stream || ST.dead || !W.regions?.length || !regionQ.on) return;
     if (regionQ.job) {
-      if (regionQ.job.gen) return; // birleştirme sürüyor (loop › regionPump)
+      if (regionQ.job.gen || regionQ.job.bgen) return; // kurulum / birleştirme sürüyor (loop › regionPump)
       const j = regionQ.job;
       regionQ.job = null;
       regionStage2(j);
@@ -2076,8 +2106,21 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     // dışarıdayken uzak görüşle) + ~300 m pay (otoyolda 30 m/sn ile ~10 sn önceden)
     const inCity = W.modeAt(px, pz) === 'city';
     const vis = inCity ? CITY_TIERS[tier].view + 60 : Math.max(OUTER_VIEW[tier] || 380, 500); // gerçek binaların görüşü
-    // ilk ~10 sn (doğunca etrafa bakma, telefon): sadece şu an görünecek kadar yakın bölge; sonra ~300 m önceden
-    const R = now < regionQ.bgStart ? vis + 60 : vis + 300;
+    // v236: sakin an = oyuncu yürümüyor / sürmüyor VE ekranı çevirmiyor (kamera yönü ~0,5 sn sabit). Eskiden
+    // sadece yürümemeye bakılıyordu: girişte etrafa bakarken pist (~250 ms) kuruluyor, ilk 20 sn takılıyordu.
+    camera.getWorldDirection(regionQ.dir || (regionQ.dir = new V()));
+    const cd = regionQ.dir;
+    const turned = regionQ.pd ? 1 - (cd.x * regionQ.pd[0] + cd.y * regionQ.pd[1] + cd.z * regionQ.pd[2]) > 0.0004 : true; // > ~1,6°
+    regionQ.pd = [cd.x, cd.y, cd.z];
+    if (turned) regionQ.stillT = now;
+    const fast = driving || self.ride || view2d(); // araçta / binekte / haritada: yaklaşırken önceden kurulmalı
+    const calm = !driving && !self.ride && !self.target && !self.path && !me.moving && now - (regionQ.stillT || now) > 600; // mekânda durmak da sakin an
+    regionQ.calmT = calm ? regionQ.calmT || now : 0;
+    const calmLong = regionQ.calmT && now - regionQ.calmT > 1200;
+    // görünecek kadar yakın bölge her zaman hemen; ~300 m önceden kurma sadece açılıştan ~30 sn sonra, hızlı
+    // giderken ya da sakin bir anda (yürürken / etrafa bakarken değil)
+    const early = now < regionQ.bgStart;
+    const R = early || (!fast && !calmLong) ? vis + 60 : vis + 300;
     let pick = null;
     let pd = Infinity;
     for (const g of W.regions) {
@@ -2088,23 +2131,31 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         pick = g;
       }
     }
-    // yakın bölge: açılıştan sonra (telefon, bildirimler yerleşince), oyuncu dururken teker teker
-    if (!pick && now > regionQ.bgStart && now - regionQ.lastAt > 3000) {
-      const calm = !driving && !self.ride && !self.target && !self.path && !me.moving && !curVenue;
-      regionQ.calmT = calm ? regionQ.calmT || now : 0;
-      if ((regionQ.calmT && now - regionQ.calmT > 1200) || now - regionQ.bgStart > 30000) pick = W.regions.find((g) => !g.built && g.near) || null;
+    // yakın bölge: açılıştan sonra (telefon, bildirimler yerleşince), oyuncu sakinken teker teker
+    if (!pick && !early && now - regionQ.lastAt > 4000) {
+      if (calmLong || now - regionQ.bgStart > 90000) pick = W.regions.find((g) => !g.built && g.near) || null;
     }
     if (!pick) return;
-    const r = regionStage1(pick.key);
-    if (r) {
-      r.gen = mergeRegionSteps(W, r.b); // birleştirme her karede birkaç ms (regionPump), bitince 2. adım
-      r.msM = 0;
-      regionQ.job = r;
-    }
+    // v236: kurulum da karelere yayılır (Kervankent parsel parsel); bitince dünyaya katılır, sonra birleştirme
+    // her karede birkaç ms (regionPump), bitince 2. adım
+    regionQ.job = { key: pick.key, bgen: buildRegionSteps(W, pick.key), gen: null, ms1: 0, msM: 0 };
   }
   // her karede (çizimden önce): süren bölge birleştirmesini birkaç ms ilerlet
   function regionPump() {
     const j = regionQ.job;
+    if (j?.bgen) {
+      // kurulum: karede bir adım (Kervankent'te bir parsel)
+      const t0 = performance.now();
+      try {
+        const r = j.bgen.next();
+        j.ms1 += performance.now() - t0;
+        if (r.done && !regionAttach(j, r.value)) regionQ.job = null;
+      } catch (err) {
+        console.warn('[bölge] kurulum:', err);
+        regionQ.job = null;
+      }
+      return;
+    }
     if (!j?.gen) return;
     const t0 = performance.now();
     const budget = IS_MOBILE ? 5 : 8;
@@ -2130,13 +2181,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     if (regionQ.job) {
       const j = regionQ.job;
       regionQ.job = null;
-      if (j.gen) {
-        let r = j.gen.next();
-        while (!r.done) r = j.gen.next();
-        j.merged = r.value;
-        j.gen = null;
-      }
-      regionStage2(j);
+      regionFinishNow(j);
     }
     for (const g of W.regions) {
       if (g.built || Math.hypot(g.x - x, g.z - z) - g.r >= R) continue;
@@ -7520,7 +7565,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       setTimeout(sleepStart, 2500); // v233: uyuyan nesneler (açılış işleri bitince)
       setTimeout(texParkStart, 15000); // v233: doku park alanı (açılış sakinleşince)
       setTimeout(proxyBuildStart, 1200); // v232: uzak şehir silüeti — oyun açıldıktan sonra, boşta, parça parça
-      regionQ.bgStart = performance.now() + 10000; // v234: yakın bölgeler doğduktan ~10 sn sonra (telefon / bildirimler yerleşince)
+      regionQ.bgStart = performance.now() + 30000; // v236: yakın bölgeler doğduktan ~30 sn sonra, sakin bir anda (eskiden 10 sn: ilk 20 sn takılıyordu)
       regionQ.on = true;
     };
     let pre = null;

@@ -2715,7 +2715,7 @@ function drinkFridge(g, ctx) {
   B(g, 0.72, 1.56, 0.02, 0, 1.0, -0.3, light);
   [0.4, 0.8, 1.2, 1.6].forEach((y, k) => {
     B(g, 0.72, 0.02, 0.55, 0, y - 0.1, 0, M('#cfd4da', 0.3, 0.8));
-    for (let i = 0; i < 6; i++) C(g, 0.035, 0.035, 0.16, -0.3 + i * 0.12, y - 0.01, 0.05, M(PRODUCT_COLS[(i + k) % 8], 0.3, 0.3), null, 10);
+    for (let i = 0; i < 6; i++) C(g, 0.035, 0.035, 0.16, -0.3 + i * 0.12, y - 0.01, 0.05, M(PRODUCT_COLS[(i + k) % 8], 0.3, 0.3), null, LP ? 7 : 10);
   });
   const sign = labelTexture('drinkf2', 512, 128, (c, w, h) => {
     c.fillStyle = '#c8141e';
@@ -2746,7 +2746,11 @@ function fruitStand(g) {
   [-0.35, 0, 0.35].forEach((z, r) => {
     // v101: bize yakın sıra altta, uzak sıra üstte; raflar müşteriye doğru eğik
     B(g, 1.3, 0.1, 0.25, 0, 0.78 + (2 - r) * 0.12, z * 0.8, wood, [0.25, 0, 0]);
-    for (let i = 0; i < 9; i++) SP(g, 0.055, -0.55 + i * 0.14, 0.88 + (2 - r) * 0.12, z * 0.8, M(['#d23a3a', '#ff9a1a', '#e0d000', '#3a9a3a'][(i + r) % 4], 0.5));
+    for (let i = 0; i < 9; i++) {
+      const fm = M(['#d23a3a', '#ff9a1a', '#e0d000', '#3a9a3a'][(i + r) % 4], 0.5);
+      if (LP) add(g, new THREE.SphereGeometry(0.055, 8, 6), fm, -0.55 + i * 0.14, 0.88 + (2 - r) * 0.12, z * 0.8); // v236: telefonda meyve 8×6
+      else SP(g, 0.055, -0.55 + i * 0.14, 0.88 + (2 - r) * 0.12, z * 0.8, fm);
+    }
   });
   [-0.68, 0.68].forEach((x) => B(g, 0.04, 1.8, 0.04, x, 0.9, -0.38, wood));
   B(g, 1.5, 0.04, 0.9, 0, 1.8, 0, M('#d23a3a', 0.8), [0.15, 0, 0]);

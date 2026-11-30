@@ -17,6 +17,9 @@ import { CATALOG_MAP } from '../HouseScreen/houseCatalog.js';
 import { VEHICLE_CATALOG } from '../../../functions/catalogData.js';
 
 // v232: telefonda kıvrımlı gövde parçaları (ExtrudeGeometry) daha az parçalı — bellek / açılış
+// v236: sabit süs arabası (otopark / pit / festival; hiç sürülmez) — köşe yuvarlağı ve jant dilimi az.
+// Sadece buildVehicleLite çağrısı sırasında açık; oyuncuların sürdüğü araçlar etkilenmez.
+let LITE = false;
 const LP = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
 let matCache = new Map();
 function mat(n, t = 0.6, e = 0, i) {
@@ -47,7 +50,7 @@ let shade = (n) => ((n.castShadow = true), (n.receiveShadow = true), n),
     return (c.position.set(s, r, a), (c.rotation.z = l), n.add(shade(c)), c);
   },
   rbox = (n, t, e, i, s, r, a, o, l) => {
-    let c = new THREE.Mesh(roundedBoxGeo(t, e, i, 2, Math.min(s, t / 2 - 0.001, e / 2 - 0.001, i / 2 - 0.001)), l);
+    let c = new THREE.Mesh(roundedBoxGeo(t, e, i, LITE ? 1 : 2, Math.min(s, t / 2 - 0.001, e / 2 - 0.001, i / 2 - 0.001)), l);
     return (c.position.set(r, a, o), n.add(shade(c)), c);
   },
   cyl = (n, t, e, i, s, r, a, o, l = 16) => {
@@ -138,7 +141,7 @@ function wheel(n, t, e, i, s, r, a = {}) {
           [s - 0.03, r / 2],
           [x, r / 2],
         ].map(([z, b]) => new THREE.Vector2(z, b)),
-        32,
+        LITE ? 16 : 32,
       ),
       _,
     );
@@ -151,11 +154,11 @@ function wheel(n, t, e, i, s, r, a = {}) {
     );
     ((z.position.z = C * (r / 2 + 0.002)), c && (z.rotation.y = PI), g.add(z));
   }
-  let w = new THREE.Mesh(new THREE.CylinderGeometry(x, x, r * 0.8, 24), mat('#1a1a1c', 0.4, 0.6));
+  let w = new THREE.Mesh(new THREE.CylinderGeometry(x, x, r * 0.8, LITE ? 12 : 24), mat('#1a1a1c', 0.4, 0.6));
   ((w.rotation.x = PI / 2), g.add(w));
   let R = new THREE.Group();
   if (((R.position.z = C * (r * 0.4 + 0.005 + (m ? 0.03 : 0))), g.add(R), y === 'disk')) {
-    let z = new THREE.Mesh(new THREE.CylinderGeometry(x * 0.96, x * 0.96, 0.02, 28), o);
+    let z = new THREE.Mesh(new THREE.CylinderGeometry(x * 0.96, x * 0.96, 0.02, LITE ? 14 : 28), o);
     ((z.rotation.x = PI / 2), R.add(z));
     for (let b = 0; b < 8; b++) {
       let S = (b / 8) * PI * 2,
@@ -176,7 +179,7 @@ function wheel(n, t, e, i, s, r, a = {}) {
         S = new THREE.Mesh(new THREE.BoxGeometry(x * 0.9, h ? 0.02 : y === 'kalin' ? 0.09 : 0.045, 0.03), o);
       (S.position.set(Math.cos(b) * x * 0.5, Math.sin(b) * x * 0.5, 0), (S.rotation.z = b), R.add(S));
     }
-  R.add(new THREE.Mesh(new THREE.TorusGeometry(x - 0.01, m ? 0.03 : 0.015, 8, 28), m ? CHROME() : o));
+  R.add(new THREE.Mesh(new THREE.TorusGeometry(x - 0.01, m ? 0.03 : 0.015, LITE ? 5 : 8, LITE ? 14 : 28), m ? CHROME() : o));
   let P = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 14), o);
   if (((P.rotation.x = PI / 2), R.add(P), !h && f)) {
     let z = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.05), mat(f, 0.35, 0.3));
@@ -2278,6 +2281,16 @@ export { VEHICLES, SEATS, VEHICLE_BY_ID, defaultCarConfig, buildCarModel, seated
 // v151: şehirde çağrılabilen her araç (araba + ticari + motor)
 export const hasVehicle = (id) => Boolean(VEHICLE_BY_ID[Number(id)]) || modProfile(id) !== 'car';
 // Şehir motoru / kareler / stüdyo: katalog no + kayıtlı modifiye → model
+export function buildVehicleLite(id, mods = null) {
+  LITE = true;
+  try {
+    const v = buildVehicle(id, mods);
+    v.lite = true;
+    return v;
+  } finally {
+    LITE = false;
+  }
+}
 export function buildVehicle(id, mods = null) {
   const n = Number(id);
   const v = buildFromConfig(vehicleConfig(n, mods));

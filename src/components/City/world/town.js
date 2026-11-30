@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { Kit, M, floorMat, floorRep, planeGeo, glowMat } from '../kit.js';
 import * as B from '../buildings.js';
 import * as J from '../jobBuildings.js';
-import { buildVehicle } from '../vehicles.js';
+import { buildVehicle, buildVehicleLite } from '../vehicles.js';
 import { TOWN, fromTown } from './route.js';
 import { VENUE_BUILDERS } from './venues.js';
 
@@ -18,7 +18,15 @@ const FACE = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
 // v221: Kervankent camiinin imamı (sadece konuşur; camide işlem yok)
 const KK_IMAM = { id: 'npc_kk_imam', name: 'İmam Hüseyin Efendi', x: 0, z: -5.75, yaw: 0, lines: ['Hoş geldin evlat.', 'Yolun açık olsun.', 'Kasabamızın camii küçük ama gönlü geniş.', 'Hayırlı yolculuklar.'], av: { clothing: 'robe', clothColor: '#f4f1e8', hat: 'kufi', hatColor: '#ffffff', facialHair: 'full', hairColor: '#8a8a8a', neckAcc: 'none', pantsColor: '#f4f1e8' } };
 
+// v236: Kervankent parsel parsel kurulur (her parselden sonra yield) — motor araçla yaklaşırken karelere yayar;
+// buildTown() hepsini tek seferde kurar (açılışta / ışınlanmada). Sıra ve sonuç ikisinde de aynı.
 export function buildTown() {
+  const g = buildTownSteps();
+  let r = g.next();
+  while (!r.done) r = g.next();
+  return r.value;
+}
+export function* buildTownSteps() {
   const root = new THREE.Group();
   root.name = 'kervankent';
   root.position.set(TOWN.x, TOWN.y, TOWN.z);
@@ -131,8 +139,10 @@ export function buildTown() {
     townVenues.push(v);
     return v;
   }
+  yield;
   // BENZİNLİK + TIR PARKI — v221: marketine girilir, alışveriş yapılır (yol üstü Neon Petrol marketi gibi)
   venueLot('benzinlik', -50, -ST, Z0, -ST, 's', (vl) => VENUE_BUILDERS.benzinlik(vl));
+  yield;
   const park = lot('tirparki', -H, -50, Z0, -ST, 'e', (kit, L) => {
     kit.floor('otopark', L.w, L.d, 0, 0);
     kit.sign('tirparki', 'TIR PARKI', 0.9, 0, 5.4, -L.d / 2 + 0.6, 0, { color: '#ffffff', bg: '#1d4fa8', font: '900 100px Arial, sans-serif', light: false });
@@ -151,7 +161,7 @@ export function buildTown() {
     }
     const types = [['tanker', '#d8dade', '#1d4fa8'], ['tenteli', '#2f8f4a', '#f4f4f2'], ['frigo', '#f4f4f2', '#2a2d33']];
     types.forEach(([tr, tc, paint], i) => {
-      const v = buildVehicle(11, { trailer: tr, trailerColor: tc, paint, company: ['ANADOLU NAKLİYAT', 'YEŞİL YOL', 'SOĞUK ZİNCİR'][i] });
+      const v = buildVehicleLite(11, { trailer: tr, trailerColor: tc, paint, company: ['ANADOLU NAKLİYAT', 'YEŞİL YOL', 'SOĞUK ZİNCİR'][i] });
       const z = Z0 + 11.75 + i * 11.5;
       // çekici sokağa bakar, dorse parselin içinde (eskiden ters dönüktü: dorse sokağa taşıyor,
       // çarpışma kutusu ise boş zeminde duruyordu)
@@ -164,6 +174,7 @@ export function buildTown() {
     });
   }
 
+  yield;
   // TIRCI LOKANTASI
   lot('lokanta', ST, 52, ST, 46, 'n', (kit, L) => {
     kit.floor('beton', L.w, L.d, 0, 0);
@@ -173,6 +184,7 @@ export function buildTown() {
     for (const x of [-7, 0, 7]) kit.item('parkbench', x, 4, 0, 0);
     kit.item('trash', L.w / 2 - 1, L.d / 2 - 1, 0, 0);
   });
+  yield;
   // MOTEL
   lot('motel', 52, H, ST, 62, 'n', (kit, L) => {
     kit.floor('kaldirim', L.w, L.d, 0, 0);
@@ -181,6 +193,7 @@ export function buildTown() {
     kit.item('palm', -10, 6, 0, 0);
     kit.item('palm', 10, 6, 0, 0);
   });
+  yield;
   // KÖY CAMİİ — v221: içine girilir; ibadet / bağış yok, sadece imam efendi (sohbet)
   venueLot('camii', -52, -ST, ST, 50, 'n', (vl) => {
     const v = VENUE_BUILDERS.camii(vl);
@@ -188,10 +201,14 @@ export function buildTown() {
     v.venue = { ...v.venue, name: 'Kervankent Camii', stations: {}, bots: [], npcs: [KK_IMAM] };
     return v;
   });
+  yield;
   // evler / dükkânlar (alçak)
   lot('ev1', ST, 52, 52, Z1, 'w', (kit, L) => B.buildFiller(kit, L, 4401, { tall: 0.34 }));
+  yield;
   lot('ev2', 52, H, 68, Z1, 'n', (kit, L) => B.buildFiller(kit, L, 4402, { tall: 0.3 }));
+  yield;
   lot('ev3', -H, -52, ST, 50, 'n', (kit, L) => B.buildFiller(kit, L, 4403, { tall: 0.32 }));
+  yield;
   // KERVANKENT OTOGARI (eski ev4 + ev5): içi gezilebilir, ön yüzü ana caddeye (doğu) bakar
   const otogar = (() => {
     const x0 = -H;
