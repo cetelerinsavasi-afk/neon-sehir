@@ -38,6 +38,7 @@ import { VENUES as GAME_VENUES } from '../../../functions/venueLayouts.js';
 import { isPhotoNpc } from '../../../functions/storyNpcs.js'; // v168.1
 import { installExtras, makeSkateBoard, poseSkater, shotGadget, disposeGadget } from './cityExtras.js'; // v219: helikopter, toplar, kaykay, çatılar, spor salonu 2. kat
 import { pistOffAsphalt, PIST_SPOTS } from './world/pistPlan.js';
+import { createFarProxy } from './farProxy.js'; // v232: uzak şehir katmanı (düşük ayrıntılı silüet)
 import { streamSupported, packable, packGeometry, unpackGeometry, hotRange, coldRange } from './chunkStream.js'; // v227: bölge akışı (bellek) // v219: pistte asfalt dışı (çim) yavaşlatır · pist girişi
 
 const IS_ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
@@ -1126,6 +1127,7 @@ export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 
   let fogK = 1; // gündüz sis daha uzakta (berrak hava)
   let lightsReady = false; // ışık listesi şehir kurulunca hazır
   let lampMul = 1;
+  let proxy = null; // v232: uzak şehir katmanı (applyTod gece ışığını ayarlar; aşağıda kurulur)
   let sunLo = TOD.night.lo;
   function applyTod(key) {
     if (!TOD[key] || key === tod) return;
@@ -1145,6 +1147,7 @@ export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 
     fogK = P.fogK || 1; // cull() 0,2 sn içinde sisi günceller
     renderer.toneMappingExposure = P.exp;
     lampMul = P.lamps;
+    proxy?.setNight(P.lamps); // v232: uzak şehirde gece pencereler yanar
     stars.visible = P.stars > 0;
     stars.material.opacity = P.stars;
     moonS.material.map = discTex[P.disc];
@@ -1569,15 +1572,15 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       if (Math.hypot(p.x, p.z) < 1 && (k.group.name === 'zemin' || k.group.name === 'deniz')) return;
       const sp = kitSphere(k.group);
       if (!sp || sp.r > 400) return; // çok geniş (zemin gibi): hep görünür
-      cullItems.push({ o: k.group, x: sp.x, z: sp.z, r: sp.r });
+      cullItems.push({ o: k.group, x: sp.x, z: sp.z, r: sp.r, pk: sp }); // v232: pk → uzak şehir katmanına girer
     });
     // v157: mekân kökleri (canlı eşyalar, iç gruplar) + dış dünyanın birleşik parçaları
     W.venues.forEach((v) => {
       const p = v.root.getWorldPosition(new V());
-      if (v.root.parent === scene) cullItems.push({ o: v.root, x: p.x, z: p.z, r: 40 });
+      if (v.root.parent === scene) cullItems.push({ o: v.root, x: p.x, z: p.z, r: 40, pv: v }); // v232: pv → uzak şehir katmanına girer
     });
     // arazi karoları + ağaç karoları (uzakta olan / kamera dışı çizilmez)
-    W.tiles.forEach((m) => cullItems.push({ o: m, x: m.userData.tile.x, z: m.userData.tile.z, r: m.userData.tile.r, outer: true, keep: true })); // ortak tampon: GPU'dan atılmaz
+    W.tiles.forEach((m) => cullItems.push({ o: m, x: m.userData.tile.x, z: m.userData.tile.z, r: m.userData.tile.r, outer: true, keep: true, terr: !m.isInstancedMesh })); // ortak tampon: GPU'dan atılmaz · v232 terr: arazi (ağaç değil) uzak şehirle birlikte daha uzağa çizilir
     W.mergedOuter?.children.forEach((m) => {
       m.geometry.computeBoundingSphere();
       sph.copy(m.geometry.boundingSphere);
@@ -1766,6 +1769,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       }
       return;
     }
+    if (!proxyDone) return; // v232: uzak şehir silüeti parçaların geometrisinden kurulurken soğutma bekler
     if (coolCand.length && ST.cool < 3) {
       coolCand.sort((a, b) => b[0] - a[0]); // en uzaktan başla
       for (let i = 0; i < coolCand.length && ST.cool < 3; i++) coolChunk(coolCand[i][1]);
@@ -1802,6 +1806,11 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   // Motor durduğu için kendi zamanlayıcısıyla, parça parça; şehre dönülünce (streamResume) durur.
   async function streamTrim() {
     if (!streamOn) return;
+    if (!proxyDone) {
+      ST.trimPending = true; // v232: uzak şehir silüeti bitince yapılır
+      return;
+    }
+    ST.trimPending = false;
     const gen = ++ST.trimGen;
     const outside = W.modeAt(self.x, self.z) !== 'city';
     const list = streamItems
@@ -1819,7 +1828,139 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   }
   function streamResume() {
     ST.trimGen += 1;
+    ST.trimPending = false;
     streamWarmAround(self.x, self.z);
+  }
+
+  // --- v232 UZAK ŞEHİR KATMANI (bkz. farProxy.js) ------------------------------------------
+  // Gerçek binalar telefonda ~100 m'ye kadar çizilir; ötesi (ve henüz yüklenmemiş / bellekte sıkıştırılmış
+  // parçalar) tek parçalık ucuz bir kutu silüetiyle gösterilir → helikopterden, uçaktan, hızlı araçtan şehir
+  // "boş" görünmez, parçalar yaklaşınca birden belirmez. Oyun açıldıktan ~1 sn sonra boşta, parça parça kurulur.
+  // Acil kapatma: cihazda localStorage['neon.noFar'] = '1'.
+  const PROXY_VIEW = [1200, 1000, 800, 650]; // kademe başına silüetin görüş mesafesi (m)
+  let proxyGroups = null;
+  let proxyOn = false; // kuruldu ve sahnede
+  let proxyTimer = 0;
+  let proxyOff = Boolean(snapshot);
+  try {
+    if (localStorage.getItem('neon.noFar') === '1') proxyOff = true;
+  } catch {
+    /* yoksay */
+  }
+  let proxyDone = proxyOff; // kurulum bitti (ya da hiç kurulmayacak) → akış uzak parçaları soğutabilir
+  function proxyPlan() {
+    const byCell = new Map();
+    const groups = [];
+    const bb = new THREE.Box3();
+    const tb = new THREE.Box3();
+    const sz = new V();
+    const ct = new V();
+    for (const c of cullItems) {
+      if (c.lod || c.keep) continue;
+      const o = c.o;
+      const pc = o.userData?.pcell;
+      if (pc && o.isMesh) {
+        let g = byCell.get(pc);
+        if (!g) {
+          const outer = pc[0] === 'o';
+          const S = outer ? 96 : 32;
+          const [ix, iz] = pc.slice(1).split(',').map(Number);
+          g = { items: [], meshes: [], cx: (ix + 0.5) * S, cz: (iz + 0.5) * S, half: S / 2, fine: outer ? 6 : 4, flat: !outer };
+          byCell.set(pc, g);
+          groups.push(g);
+        }
+        g.items.push(c);
+        g.meshes.push(o);
+        c.pg = g;
+        continue;
+      }
+      if (!c.pv && !c.pk) continue;
+      // mekân binası / şehir kiti (stadyum, marina, kumsal…): kendi görünür modelleri
+      const meshes = [];
+      o.updateMatrixWorld(true);
+      bb.makeEmpty();
+      const walk = (n) => {
+        if (n !== o && !n.visible) return;
+        if (n.isMesh && !n.isInstancedMesh && !n.isSkinnedMesh && n.geometry?.attributes?.position?.count) {
+          meshes.push(n);
+          if (!n.geometry.boundingBox) n.geometry.computeBoundingBox();
+          tb.copy(n.geometry.boundingBox).applyMatrix4(n.matrixWorld);
+          bb.union(tb);
+        }
+        n.children.forEach(walk);
+      };
+      walk(o);
+      if (!meshes.length || bb.isEmpty()) continue;
+      bb.getSize(sz);
+      bb.getCenter(ct);
+      const half = Math.min(90, Math.max(sz.x, sz.z) / 2 + 2);
+      groups.push({ items: [c], meshes, cx: ct.x, cz: ct.z, half, fine: half > 50 ? 6 : 4, flat: W.modeAt(ct.x, ct.z) === 'city' });
+    }
+    proxyGroups = groups;
+    proxy = createFarProxy(groups);
+  }
+  function proxyBuildStart() {
+    if (proxyOff || proxy || ST.dead) return;
+    try {
+      proxyPlan();
+    } catch (err) {
+      console.warn('[uzak şehir] kurulamadı:', err);
+      proxyOff = true;
+      proxyDone = true;
+      return;
+    }
+    const t0 = performance.now();
+    let proxyCpu = 0;
+    const run = () => {
+      proxyTimer = 0;
+      if (ST.dead) return;
+      let done = false;
+      const ts = performance.now();
+      try {
+        done = proxy.step(IS_MOBILE ? 6 : 10);
+        proxyCpu += performance.now() - ts;
+      } catch (err) {
+        console.warn('[uzak şehir] kurulamadı:', err);
+        proxyOff = true;
+        proxyDone = true;
+        return;
+      }
+      if (!done) {
+        proxyTimer = setTimeout(run, 16);
+        return;
+      }
+      proxyDone = true;
+      if (ST.trimPending && paused) streamTrim().catch(() => {}); // şehir örtülüyken bekleyen soğutma
+      const m = proxy.mesh;
+      if (!m) return;
+      proxy.setNight(lampMul);
+      let added = false;
+      const add = () => {
+        if (added || ST.dead) return;
+        added = true;
+        scene.add(m);
+        if (isoSaved) {
+          m.visible = false; // karargahtayken eklendi: çıkınca diğerleriyle birlikte görünür
+          isoSaved.hidden.push(m);
+        }
+        proxyOn = true;
+        const st = proxy.stats();
+        console.log(`[uzak şehir] ${st.groups} parça, ${Math.round(st.tris / 1000)} bin üçgen, ${Math.round(performance.now() - t0)} ms (işlemci ${Math.round(proxyCpu)} ms)`);
+        cull(true);
+      };
+      // gölgelendirici destekleyen telefonda arka planda derlenir (eklendiği karede donma olmasın)
+      let pre = null;
+      try {
+        if (renderer.extensions?.has?.('KHR_parallel_shader_compile') && typeof renderer.compileAsync === 'function' && !renderer.__lost) pre = renderer.compileAsync(m, camera, scene);
+      } catch {
+        pre = null;
+      }
+      if (pre && typeof pre.then === 'function') {
+        pre.then(add, add);
+        setTimeout(add, 3000);
+      } else add();
+    };
+    proxyTimer = setTimeout(run, 0);
   }
 
   // --- yürüme ızgarası ------------------------------------------------------------
@@ -6551,6 +6692,21 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   // her kesme turunda en fazla bu kadar — önce bakılan yöndeki ve en yakın olanlar. Hızlı dönünce /
   // ışınlanınca onlarca parçanın aynı karede yüklenmesinden doğan takılmalar (kasma) yok olur.
   const STREAM_BUDGET = IS_MOBILE ? 5 : 12;
+  const SHOW_BYTES = IS_MOBILE ? 2.5e6 : 8e6; // v232: bir turda ekran kartına yeniden yüklenecek en çok veri
+  const EVICT_PAD = 40; // v232: görüş sınırından bu kadar uzaklaşmadan GPU kopyası bırakılmaz (en geç 4 × EVICT_MS)
+  // parçanın (ve alt parçalarının) geometri boyutu — bayt
+  function objBytes(o) {
+    let n = 0;
+    const seen = new Set();
+    o.traverse((m) => {
+      const g = m.geometry;
+      if (!g || seen.has(g)) return;
+      seen.add(g);
+      for (const k in g.attributes) n += g.attributes[k].array?.byteLength || 0;
+      if (g.index) n += g.index.array.byteLength;
+    });
+    return n;
+  }
   const pendingShow = [];
   const camFwd = new V();
   // v158 — İÇ MEKÂN ÖRTMESİ: bir mekânın içindeyken dışarısı duvarlarla kapalı; görüş kısalır
@@ -6606,12 +6762,26 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     const fz = camFwd.z / fl;
     pendingShow.length = 0;
     const evict = []; // v173: bırakılacaklar tur sonunda, tek sahne taramasıyla
+    // v232: uzak şehir silüeti varken görüş (sis / kamera) onun mesafesine uzar; gerçek binalar eskisi gibi yakında
+    const pvw = proxyOn && !curVenue ? Math.max(view, PROXY_VIEW[tier]) : view;
+    const cityLim = Math.min(view, (t.view + 60) * (view2d() ? 1 : viewK));
+    const terrLim = Math.max(view, pvw * 0.8); // arazi karoları silüetle birlikte uzağa (ağaçlar hariç)
+    const limOf = (c) => (c.terr ? terrLim : c.outer ? view : cityLim);
+    // v232: aynı karenin (32 / 96 m) birleşik parçaları birlikte görünür / gizlenir — yarım kare kalmaz,
+    // silüet de tam o kare hazır olunca çekilir
+    if (proxyGroups) {
+      for (const g of proxyGroups) g.want = false;
+      for (const c of cullItems) {
+        if (!c.pg || c.cold) continue;
+        if (Math.hypot(c.x - cx0, c.z - cz0) - c.r < limOf(c)) c.pg.want = true;
+      }
+    }
     for (const c of cullItems) {
       if (c.cold) continue; // v227: soğuk parça (bellekte sıkıştırılmış) sahnede değil — streamTick açar
       const dc = Math.hypot(c.x - cx0, c.z - cz0);
-      const lim = c.outer ? view : Math.min(view, (t.view + 60) * (view2d() ? 1 : viewK));
+      const lim = limOf(c);
       // v157.2 LOD: küçük eşyalar yakında tam model, ortada renkli kutu, uzakta yok
-      let vis = c.lod === 'near' ? dc < LOD_NEAR : c.lod === 'mid' ? dc >= LOD_NEAR && dc < Math.min(lim, LOD_MID) : dc - c.r < lim;
+      let vis = c.lod === 'near' ? dc < LOD_NEAR : c.lod === 'mid' ? dc >= LOD_NEAR && dc < Math.min(lim, LOD_MID) : c.pg ? c.pg.want : dc - c.r < lim;
       if (c.iso) vis = false; // v158: yalıtılmış iç mekândayken (karargah) dış dünya çizilmez
       if (vis && c.gone && !force && dc - c.r > 12) {
         // yeniden yüklenecek parça: bütçeye girerse görünür (bakılan yön önce)
@@ -6629,7 +6799,9 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         c.gone = false;
       } else if (!c.gone && !c.keep) {
         if (!c.hidT) c.hidT = now;
-        else if (now - c.hidT > EVICT_MS) {
+        // v232: görüş sınırının hemen dışındaki parça (geri dönünce yine lazım) hemen bırakılmaz — sınırda
+        // ileri geri giderken / dönerken aynı parçanın sürekli yeniden yüklenmesi (takılma) azalır
+        else if (now - c.hidT > EVICT_MS && (dc - c.r > lim + EVICT_PAD || now - c.hidT > EVICT_MS * 4)) {
           c.gone = true;
           evict.push(c);
         }
@@ -6637,12 +6809,29 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     }
     if (pendingShow.length) {
       pendingShow.sort((a, b) => a.score - b.score);
-      pendingShow.forEach((c, i) => {
-        if (i >= STREAM_BUDGET) return; // sıradakiler bir sonraki turda (≈0,2 sn)
+      // v232: bütçe parça SAYISI değil BOYUTU ile: küçük parçalar aynı turda birlikte gelir, dev parça tek başına
+      let bytes = 0;
+      for (let i = 0; i < pendingShow.length; i++) {
+        const c = pendingShow[i];
+        if (i > 0 && (i >= STREAM_BUDGET * 2 || bytes >= SHOW_BYTES)) break; // sıradakiler bir sonraki turda (≈0,2 sn)
         c.o.visible = true;
         c.hidT = 0;
         c.gone = false;
-      });
+        bytes += c.bytes ?? (c.bytes = objBytes(c.o));
+      }
+    }
+    // v232: gerçek parçası tam görünen silüetler gizlenir (ekran kartında, tek küçük doku)
+    if (proxyOn) {
+      for (let i = 0; i < proxyGroups.length; i++) {
+        let all = true;
+        for (const c of proxyGroups[i].items) {
+          if (c.cold || !c.o.visible || !c.o.parent) {
+            all = false;
+            break;
+          }
+        }
+        proxy.setHidden(i, all);
+      }
     }
     if (evict.length) {
       let live = null;
@@ -6651,9 +6840,9 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     }
     streamTick(cx0, cz0, now, outside); // v227: bölge akışı
     scene.fog.near = Math.min(view * 0.6 * fogK, view);
-    scene.fog.far = view + 20;
-    if (Math.abs(camera.far - (view + 60)) > 1) {
-      camera.far = view + 60;
+    scene.fog.far = pvw + 20;
+    if (Math.abs(camera.far - (pvw + 60)) > 1) {
+      camera.far = pvw + 60;
       camera.updateProjectionMatrix();
     }
   }
@@ -6975,6 +7164,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       first = false;
       requestAnimationFrame(() => onReady?.());
       loop();
+      setTimeout(proxyBuildStart, 1200); // v232: uzak şehir silüeti — oyun açıldıktan sonra, boşta, parça parça
     };
     let pre = null;
     try {
@@ -8753,6 +8943,12 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     dispose() {
       engineGone = true;
       ST.dead = true; // v227: süren açma / sıkıştırma işleri sonuçlarını bırakır
+      clearTimeout(proxyTimer); // v232
+      try {
+        proxy?.dispose();
+      } catch {
+        /* yoksay */
+      }
       if (!snapshot) {
         memClean(); // v225: şehirden düzgün çıkıldı — çökme sayılmaz
         try {
@@ -8859,7 +9055,7 @@ function mergeStatic(scene) {
     const key = `${lc ? `L${lc}` : `${Math.floor(wp.x / 32)},${Math.floor(wp.z / 32)}`}|${cm.key}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}|${o.renderOrder}`;
     let b = buckets.get(key);
     if (!b) {
-      b = { lodCell: lc, mat: cm.mat, cast: o.castShadow, receive: o.receiveShadow, order: o.renderOrder, geos: [] };
+      b = { lodCell: lc, mat: cm.mat, cast: o.castShadow, receive: o.receiveShadow, order: o.renderOrder, geos: [], cell: lc ? null : `${Math.floor(wp.x / 32)},${Math.floor(wp.z / 32)}` };
       buckets.set(key, b);
     }
     b.geos.push(geo);
@@ -8877,6 +9073,7 @@ function mergeStatic(scene) {
     m.receiveShadow = b.receive;
     m.renderOrder = b.order;
     m.matrixAutoUpdate = false;
+    if (b.cell) m.userData.pcell = `c${b.cell}`; // v232: uzak şehir katmanı — parçanın karesi
     lodTag(m, b.lodCell);
     root.add(m);
   });

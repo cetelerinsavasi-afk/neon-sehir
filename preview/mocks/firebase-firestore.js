@@ -105,3 +105,14 @@ export function persistentMultipleTabManager() {
 export function documentId() {
   return '__name__';
 }
+// v232 önizleme: yeni kullanılan dışa aktarımlar
+export async function getCountFromServer(target) {
+  const s = await getDocs(target);
+  return { data: () => ({ count: s.docs?.length ?? s.size ?? 0 }) };
+}
+export async function getDocsFromCache(target) {
+  return getDocs(target);
+}
+export function startAfter() {
+  return { type: 'noop' };
+}

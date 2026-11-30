@@ -16,7 +16,7 @@
 // Kontrol: açılışta + açıkken 5 dakikada bir neon-flags.json (küçük statik dosya; Firestore /
 // RTDB okuması YOK). Dosya yoksa / bozuksa / minBuild yoksa hiçbir şey yapılmaz.
 // =============================================================================
-export const BUILD = 231; // v231: helikopter kilidi (pilot inip şehir durunca butonu gizliyordu) · v230: şüphe sekmesinde isimsiz kart, şampiyona ödülleri, cafe/bar hisseleri kalktı · v229: uçarken takılma, hastane düzeni, stüdyolarda koltuk + sayaç, marina, helikopter patlaması yakındakilere · v228: haber ajansı, resim atölyesi + müzik stüdyosu, teknoloji üssü, hastane (2 kat + pist), çatı / görünmez duvar düzeltmeleri · v227: bölge akışı (uzak parçalar bellekte sıkıştırılır) · v226: karargahta 3D avatar, atma / kasma düzeltmeleri, açılış hızı · v220: park, pazar, La Marea…
+export const BUILD = 232; // v232: uzak şehir silüeti (helikopter / araçta şehir görünür), yuvarlak kutular indeksli (-%26 geometri belleği), parça yükleme takılması · v231: helikopter kilidi (pilot inip şehir durunca butonu gizliyordu) · v230: şüphe sekmesinde isimsiz kart, şampiyona ödülleri, cafe/bar hisseleri kalktı · v229: uçarken takılma, hastane düzeni, stüdyolarda koltuk + sayaç, marina, helikopter patlaması yakındakilere · v228: haber ajansı, resim atölyesi + müzik stüdyosu, teknoloji üssü, hastane (2 kat + pist), çatı / görünmez duvar düzeltmeleri · v227: bölge akışı (uzak parçalar bellekte sıkıştırılır) · v226: karargahta 3D avatar, atma / kasma düzeltmeleri, açılış hızı · v220: park, pazar, La Marea…
 export const CHECK_MS = 5 * 60 * 1000;
 export const IDLE_MS = 3 * 60 * 1000;
 export const FIRST_TOUCH_MS = 30 * 1000;

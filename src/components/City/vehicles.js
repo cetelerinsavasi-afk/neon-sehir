@@ -10,12 +10,14 @@
 // Modifiye kuralları / fiyatları: functions/vehicleMods.js (sunucu ile ortak).
 // =============================================================================
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { roundedBoxGeo } from '../../lib/roundedBox.js'; // v232: indeksli yuvarlak kutu (aynı görünüm, ~4 kat az köşe)
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { applyVehicleMods, sanitizeMods, modProfile, MOTO_KEY, TAXI_TYPES } from '../../../functions/vehicleMods.js';
 import { CATALOG_MAP } from '../HouseScreen/houseCatalog.js';
 import { VEHICLE_CATALOG } from '../../../functions/catalogData.js';
 
+// v232: telefonda kıvrımlı gövde parçaları (ExtrudeGeometry) daha az parçalı — bellek / açılış
+const LP = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
 let matCache = new Map();
 function mat(n, t = 0.6, e = 0, i) {
   let s = `${n}|${t}|${e}|${i ? JSON.stringify(i) : ''}`,
@@ -45,7 +47,7 @@ let shade = (n) => ((n.castShadow = true), (n.receiveShadow = true), n),
     return (c.position.set(s, r, a), (c.rotation.z = l), n.add(shade(c)), c);
   },
   rbox = (n, t, e, i, s, r, a, o, l) => {
-    let c = new THREE.Mesh(new RoundedBoxGeometry(t, e, i, 2, Math.min(s, t / 2 - 0.001, e / 2 - 0.001, i / 2 - 0.001)), l);
+    let c = new THREE.Mesh(roundedBoxGeo(t, e, i, 2, Math.min(s, t / 2 - 0.001, e / 2 - 0.001, i / 2 - 0.001)), l);
     return (c.position.set(r, a, o), n.add(shade(c)), c);
   },
   cyl = (n, t, e, i, s, r, a, o, l = 16) => {
@@ -684,7 +686,7 @@ function pathShape(n) {
   );
 }
 function extrudeX(n, t, e, i, s) {
-  let r = new THREE.ExtrudeGeometry(n, { depth: t, bevelEnabled: true, bevelSize: e, bevelThickness: e, bevelSegments: 4, curveSegments: 18 });
+  let r = new THREE.ExtrudeGeometry(n, { depth: t, bevelEnabled: true, bevelSize: e, bevelThickness: e, bevelSegments: LP ? 2 : 4, curveSegments: LP ? 10 : 18 }); // v232: telefonda daha az parça (pah ince, fark görünmez)
   r.translate(0, 0, -t / 2);
   let a = new THREE.Mesh(r, i);
   return (s.add(shade(a)), a);

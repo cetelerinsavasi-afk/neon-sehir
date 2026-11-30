@@ -190,7 +190,7 @@ function mergeOuter(root) {
     const key = `${lc ? `L${lc}` : `${Math.floor(wp.x / 96)},${Math.floor(wp.z / 96)}`}|${cm.key}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}|${o.renderOrder}`;
     let b = buckets.get(key);
     if (!b) {
-      b = { lodCell: lc, mat: cm.mat, cast: o.castShadow, receive: o.receiveShadow, order: o.renderOrder, geos: [] };
+      b = { lodCell: lc, mat: cm.mat, cast: o.castShadow, receive: o.receiveShadow, order: o.renderOrder, geos: [], cell: lc ? null : `${Math.floor(wp.x / 96)},${Math.floor(wp.z / 96)}` };
       buckets.set(key, b);
     }
     b.geos.push(geo);
@@ -209,6 +209,7 @@ function mergeOuter(root) {
     m.renderOrder = b.order;
     m.matrixAutoUpdate = false;
     merged.computeBoundingSphere();
+    if (b.cell) m.userData.pcell = `o${b.cell}`; // v232: uzak şehir katmanı — parçanın karesi
     lodTag(m, b.lodCell);
     out.add(m);
   });

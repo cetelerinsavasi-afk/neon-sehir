@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { roundedBoxGeo } from '../../lib/roundedBox.js'; // v232: indeksli yuvarlak kutu (aynı görünüm, ~4 kat az köşe)
 import { labelTexture, cityTexture, viewTexture, WINDOW_VIEWS, FLOORS as SURF_FLOORS, WALLS as SURF_WALLS, tileBaseTexture, skyCeilTexture, SKY_CEILINGS, fullMoonTexture } from './houseTextures';
 import { REMOVED_CATEGORIES, RENAMED_CATEGORIES, MOVED_ITEMS, isRemovedItem, isRemovedKey } from '../../../functions/v196Shared.js'; // v196
 import { ITEM_PRICES, HOUSE_TAKEABLES, FLOOR_TILE_KEYS, WALL_PANEL_KEYS, CEIL_TILE_KEYS, CEIL_TILE } from '../../../functions/houseCatalogData.js';
@@ -68,7 +68,7 @@ const LP = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.tes
 const sg = (n, cap) => (LP ? Math.min(n, cap) : n);
 const B = (g, w, h, d, x, y, z, m, r) => add(g, new THREE.BoxGeometry(w, h, d), m, x, y, z, r);
 const RB = (g, w, h, d, rad, x, y, z, m, r) =>
-  add(g, new RoundedBoxGeometry(w, h, d, sg(3, 2), Math.min(rad, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001)), m, x, y, z, r);
+  add(g, roundedBoxGeo(w, h, d, sg(3, 2), Math.min(rad, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001)), m, x, y, z, r);
 const C = (g, rt, rb, h, x, y, z, m, r, seg = 24) => add(g, new THREE.CylinderGeometry(rt, rb, h, sg(seg, 14)), m, x, y, z, r);
 const SP = (g, rad, x, y, z, m, sx = 1, sy = 1, sz = 1) => {
   const o = add(g, new THREE.SphereGeometry(rad, sg(22, 14), sg(16, 10)), m, x, y, z);
@@ -1141,7 +1141,7 @@ function pathShape(cmds) {
   return s;
 }
 function extrudeX(shape, depth, bevel, m, g) {
-  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 4, curveSegments: 18 });
+  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: sg(4, 2), curveSegments: sg(18, 10) }); // v232: telefonda daha az parça
   geo.translate(0, 0, -depth / 2);
   const o = new THREE.Mesh(geo, m);
   g.add(shade(o));
@@ -1265,7 +1265,7 @@ function carBuild(spec) {
       const hdl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.025, 0.02), CHROME());
       hdl.position.set(bx + 0.25, A[1] - 0.12, s * (Wd / 2 + 0.005));
       car.add(hdl);
-      const mir = new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.1, 0.14, 2, 0.03), paint);
+      const mir = new THREE.Mesh(roundedBoxGeo(0.16, 0.1, 0.14, 2, 0.03), paint);
       mir.position.set(A[0] - 0.12, A[1] + 0.06, s * (cw / 2 + 0.12));
       car.add(shade(mir));
       // kapı çizgisi
@@ -1293,22 +1293,22 @@ function carBuild(spec) {
     const [hlx, hly] = spec.hl;
     const [tlx, tly] = spec.tl;
     [-1, 1].forEach((s) => {
-      const h = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.1, 0.38, 2, 0.03), hl);
+      const h = new THREE.Mesh(roundedBoxGeo(0.2, 0.1, 0.38, 2, 0.03), hl);
       h.position.set(hlx + 0.04 + bev, hly, s * (Wd / 2 - 0.32));
       car.add(h);
-      const tb = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.08, 0.42, 2, 0.02), tl);
+      const tb = new THREE.Mesh(roundedBoxGeo(0.2, 0.08, 0.42, 2, 0.02), tl);
       tb.position.set(tlx - 0.04 - bev, tly, s * (Wd / 2 - 0.32));
       car.add(tb);
     });
     // ızgara + plakalar
-    const grille = new THREE.Mesh(new RoundedBoxGeometry(0.16, spec.grilleH || 0.14, Wd * 0.45, 2, 0.03), M('#0b0b0c', 0.4, 0.6));
+    const grille = new THREE.Mesh(roundedBoxGeo(0.16, spec.grilleH || 0.14, Wd * 0.45, 2, 0.03), M('#0b0b0c', 0.4, 0.6));
     grille.position.set(hlx + 0.02 + bev, hly - 0.14, 0);
     car.add(grille);
     // tamponlar + marşpiyel
-    const fb = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.14, Wd - 0.06, 2, 0.05), trim);
+    const fb = new THREE.Mesh(roundedBoxGeo(0.2, 0.14, Wd - 0.06, 2, 0.05), trim);
     fb.position.set(L / 2 + bev - 0.04, y0 + 0.1, 0);
     car.add(shade(fb));
-    const rb = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.14, Wd - 0.06, 2, 0.05), trim);
+    const rb = new THREE.Mesh(roundedBoxGeo(0.2, 0.14, Wd - 0.06, 2, 0.05), trim);
     rb.position.set(-L / 2 - bev + 0.04, y0 + 0.1, 0);
     car.add(shade(rb));
     [-1, 1].forEach((sd) => {
@@ -1372,7 +1372,7 @@ const CAR_SPECS = {
     cab: { A: [0.58, 0.95], Bp: [-0.1, 1.34], Cp: [-1.05, 1.36], D: [-1.75, 0.98], ctrl: [-0.55, 1.4] },
     hl: [2.47, 0.7], tl: [-2.46, 0.8], plateF: [2.52, 0.42], plateR: [-2.5, 0.56], dualExhaust: true, grilleH: 0.2,
     extra: (car, paint) => {
-      const sc = new THREE.Mesh(new RoundedBoxGeometry(0.7, 0.12, 0.45, 2, 0.04), M('#0a0a0b', 0.5));
+      const sc = new THREE.Mesh(roundedBoxGeo(0.7, 0.12, 0.45, 2, 0.04), M('#0a0a0b', 0.5));
       sc.position.set(1.4, 0.95, 0);
       car.add(sc);
       const dk = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 1.6), paint);
@@ -1475,7 +1475,7 @@ function motoBuild(type) {
       RB(m, 0.5, 0.18, 0.24, 0.07, -0.62, 1.0, 0, paint, [0, 0, 0.28]);
       B(m, 0.02, 0.28, 0.32, 0.6, 1.08, 0, M('#1a2530', 0.05, 0.3, { transparent: true, opacity: 0.6 }), [0, 0, -0.5]);
       TUBE(m, [0.45, 1.0, -0.26], [0.45, 1.0, 0.26], 0.015, blk);
-      const h = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.08, 0.2, 2, 0.02), hl);
+      const h = new THREE.Mesh(roundedBoxGeo(0.05, 0.08, 0.2, 2, 0.02), hl);
       h.position.set(0.7, 0.86, 0);
       m.add(h);
       C(m, 0.06, 0.07, 0.4, -0.45, 0.5, 0.18, CHROME(), [0, 0, Math.PI / 2 - 0.2]);
