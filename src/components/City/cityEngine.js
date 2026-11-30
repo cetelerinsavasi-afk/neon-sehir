@@ -1885,7 +1885,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       o.updateMatrixWorld(true);
       bb.makeEmpty();
       const walk = (n) => {
-        if (n !== o && !n.visible) return;
+        if (n !== o && !n.visible && !n.userData?.farKeep) return; // v234: uzak görünüm için hazır sade model gizli de olsa alınır
         if (n.isMesh && !n.isInstancedMesh && !n.isSkinnedMesh && n.geometry?.attributes?.position?.count) {
           meshes.push(n);
           if (!n.geometry.boundingBox) n.geometry.computeBoundingBox();

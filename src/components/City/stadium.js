@@ -369,6 +369,8 @@ export function buildStadyum(kit, lot) {
   farGeo.setAttribute('color', new THREE.Float32BufferAttribute(fcol, 3));
   const farMesh = new THREE.Mesh(farGeo, seatMat);
   farMesh.receiveShadow = true;
+  farMesh.userData.farKeep = true; // v234: uzak şehir görünümünde tribünler bu sade koltuklarla (renkli bloklar) çizilir
+  seatsMesh.userData.farSkip = true; // ayrıntılı koltuklar uzak görünüme girmez (sade hâli var)
   // LOD nesnesi: three.js çizerken kameraya uzaklığa göre kendisi seçer (ek işlemci yükü yok).
   // Uzaklık tribün halkasının MERKEZİNE göre ölçülür → stadın içindeyken (sahada / tribünde) hep yakın ağ.
   const seatLod = new THREE.LOD();
