@@ -673,7 +673,9 @@ export const NEW_VENUES = {
 // kapının önündeki eşyalar kaydırılır.
 // v222: [x, z, r?] — üçüncü değer verilirse eşyanın yönü de değişir (r: 45° adım)
 const MOVE = {
-  camii: { cm_ak1: [2.6, 6.6], cm_ak2: [-2.6, 6.6], cm_clk: [5.5, 7] },
+  // v237: minderler (r: 0) kapıya / duvara bakıyordu — rahlenin önündekiler rahleye (kıbleye, −z),
+  // dilenci köşesindekiler kapı tarafına (+x, dilenci NPC'leriyle aynı yön)
+  camii: { cm_ak1: [2.6, 6.6], cm_ak2: [-2.6, 6.6], cm_clk: [5.5, 7], cm_md1: [-7.6, -4.9, 4], cm_md2: [-6.6, -4.9, 4], cm_dm1: [-7.8, 5.6, 2], cm_dm2: [-6.8, 5.6, 2], cm_dm3: [-5.8, 5.6, 2] },
   belediye: {},
   // v222: makam masaları ters duruyordu (koltuk ziyaretçi tarafındaydı) — koltuk duvar tarafına alındı
   karakol: { kr_od: [5.8, -5.6, 4] },

@@ -447,3 +447,15 @@
   color: #dff9ff; font-weight: 800; font-size: 12px; white-space: nowrap;
 }
 .onboarding-reminder-go:active { transform: scale(0.95); }
+
+/* v237: hatırlatma listesinde uyarı satırı (çete / polis savaşı — hak tek) */
+.onboarding-reminder-note {
+  margin: 4px 0 -2px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffd27a;
+  background: rgba(255, 190, 70, 0.12);
+  border: 1px solid rgba(255, 190, 70, 0.35);
+}

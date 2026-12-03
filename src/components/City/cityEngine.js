@@ -1213,7 +1213,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   const seats = [];
   // v211: koltuğun yanında masa / sehpa varsa 3D avatar masaya dönük oturur (tabure gibi yönü
   // olmayan oturakların kendi yönü rastgele; seyyar satıcı masalarında ters oturuluyordu)
-  const TABLE_RE = /masa|sehpa|table|desk/i;
+  const TABLE_RE = /masa|sehpa|table|desk|rahle/i; // v237: camide minderde oturan rahleye döner
   const tableYaw = (x, z) => {
     let best = null;
     let bd = 1.5 * 1.5;
@@ -8006,6 +8006,11 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       camera.far = IS_MOBILE ? shotView + 60 : 400;
       camera.updateProjectionMatrix();
       save.fog = fogSave;
+      // v237: GÖKYÜZÜ FOTOĞRAFI — kubbe (gök, bulut, yıldız, ay/güneş, ufuk silueti) en son canlı karedeki
+      // kameranın etrafında ve onun çizim mesafesine göre büyüklükte kalıyordu. Fotoğraf kamerası başka yerde
+      // (Sixtagram'da sonradan çizilen kare) ya da çizim mesafesi kısaltılmış (telefon) olunca kubbe kesiliyor /
+      // kayıyordu → gökyüzüne çekilen fotoğrafta düz renk, yarım bulut, yıldızsız gök. Artık fotoğraf kamerasına.
+      placeSky(camera);
       updateLights(true, fp.x, fp.z);
       // fotoğraf çekildiği saatin ışığıyla
       const todSave = tod;
@@ -8165,6 +8170,8 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         if (!snapshot) cull(true);
       }
       camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+      placeSky(camera); // v237: kubbe canlı kameraya geri
       camera.userData.billboardYaw = save.bb;
       camera.userData.billboardEl = save.bbe;
       if (save.tod && save.tod !== tod) applyTod(save.tod);

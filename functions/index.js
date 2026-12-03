@@ -11806,7 +11806,7 @@ function requireFutbolTeamController(teamSnap, uid) {
 // batch üzerine yazar, commit ETMEZ.
 function futbolMarkControllerActive(teamRef, team, batch) {
   if (team.managerUid) {
-    batch.update(teamRef, { managerLastActiveDateKey: istanbulDateKey() });
+    batch.update(teamRef, { managerLastActiveDateKey: istanbulDateKey(), managerLastActiveAtMs: Date.now() }); // v237: + saat (bkz. 3 gün kuralı)
   } else {
     futbolHandlePresidentActivity(teamRef, team, batch);
   }
@@ -12212,6 +12212,7 @@ async function departFutbolManager(teamRef, team, reason, batch, options = {}) {
     managerConsecutiveLosses: 0,
     managerInactiveStreak: 0,
     managerLastActiveDateKey: admin.firestore.FieldValue.delete(),
+    managerLastActiveAtMs: admin.firestore.FieldValue.delete(),
     // KULLANICI REVİZESİ: anında-başlama ilk-maaş bayrağı da (kullanılmış
     // olsun olmasın) ayrılışla birlikte temizlenir — bir sonraki menajere
     // miras kalmaz.
@@ -12701,6 +12702,7 @@ async function runFutbolDailyClock() {
         managerConsecutiveLosses: 0,
         managerInactiveStreak: 0,
         managerLastActiveDateKey: todayKey,
+        managerLastActiveAtMs: Date.now(),
         pendingHandoverUid: admin.firestore.FieldValue.delete(),
         pendingHandoverLevel: admin.firestore.FieldValue.delete(),
         pendingHandoverAt: admin.firestore.FieldValue.delete(),
@@ -12798,14 +12800,27 @@ async function runFutbolDailyClock() {
       await bump();
 
       // --- Bölüm 9: menajer 3 gün üst üste hareketsizlik. ---
-      const managerWasActiveToday = team.managerLastActiveDateKey === todayKey;
+      // v237 HATA DÜZELTMESİ: "bugün aktif mi" eskiden sadece TARİHE bakıyordu (aktiflik tarihi === bugün).
+      // Futbol günü 19:00'da bitiyor ve kadro 18:00-19:00 kilitli; maçtan sonra (19:00-24:00) yapılan
+      // kadro / transfer / antrenman o günün tarihiyle yazılıyor, ertesi gün 19:00'daki kontrolde "bugün"
+      // sayılmıyordu → akşamları takımı düzenleyen menajer her gün "hareketsiz" sayılıp 3. gün görevden
+      // alınıyordu. Artık son 19:00'dan beri (≈24 saat) herhangi bir anda yapılan işlem aktiflik sayılır.
+      // Bir önceki kontrolün anı takımda saklanır (managerActivityCheckedAtMs) → aynı işlem iki gün sayılmaz.
+      // Eski kayıtlarda saat yok: dünün tarihi de aktif sayılır (geçiş, bir kez).
+      const lastActMs = Number(team.managerLastActiveAtMs) || 0;
+      const prevCheckMs = Number(team.managerActivityCheckedAtMs) || Date.now() - 24 * 3600_000;
+      const ydKey = istanbulDateKey(new Date(Date.now() - 24 * 3600_000));
+      const managerWasActiveToday =
+        team.managerLastActiveDateKey === todayKey ||
+        (lastActMs > 0 && lastActMs > prevCheckMs) ||
+        (!lastActMs && team.managerLastActiveDateKey === ydKey);
       const newManagerInactiveStreak = managerWasActiveToday ? 0 : (team.managerInactiveStreak || 0) + 1;
       if (newManagerInactiveStreak >= FUTBOL_MANAGER_INACTIVE_DAYS) {
         await departFutbolManager(teamRef, { ...team, id: teamDoc.id }, '3_inactive', batch);
         await bump(3);
         continue;
       }
-      batch.update(teamRef, { managerInactiveStreak: newManagerInactiveStreak });
+      batch.update(teamRef, { managerInactiveStreak: newManagerInactiveStreak, managerActivityCheckedAtMs: Date.now() });
       team = { ...team, managerInactiveStreak: newManagerInactiveStreak };
       await bump();
 
@@ -16136,6 +16151,7 @@ export const applyFutbolManager = onCall(async (request) => {
           managerConsecutiveLosses: 0,
           managerInactiveStreak: 0,
           managerLastActiveDateKey: istanbulDateKey(),
+          managerLastActiveAtMs: Date.now(),
           managerFirstSalaryImmediate: true,
           autoManaged: false,
         });
@@ -16267,6 +16283,7 @@ export const respondFutbolManagerApplication = onCall(async (request) => {
       managerConsecutiveLosses: 0,
       managerInactiveStreak: 0,
       managerLastActiveDateKey: istanbulDateKey(),
+      managerLastActiveAtMs: Date.now(),
       managerFirstSalaryImmediate: true,
       autoManaged: false,
       managerListingOpen: false,
@@ -16588,18 +16605,19 @@ export const withdrawFutbolTreasury20Percent = onCall(async (request) => {
     tx.update(db.collection('users').doc(uid), { gold: admin.firestore.FieldValue.increment(requested), goldTag: goldTag('futbol') });
     // Bölüm 11-A: "kasadan para çekme" başkan için bir aktivite sinyalidir.
     futbolHandlePresidentActivity(teamRef, team, tx);
-    return requested;
+    return { requested, name: team.name || teamId };
   });
 
   const batch = db.batch();
+  // v237: SMS'te takımın kimliği değil adı; çekilen tutar (hakkın tamamı olmayabilir)
   sendFutbolSms(
     batch,
     uid,
-    `💰 ${teamId} takımının kasasından günlük hakkın olan ${result.toLocaleString('tr-TR')} altını çektin.`,
+    `💰 ${result.name} takımının kasasından ${result.requested.toLocaleString('tr-TR')} altın çektin (günlük %20 hakkından).`,
     'futbol_treasury_withdraw'
   );
   await batch.commit();
-  return { ok: true, amount: result };
+  return { ok: true, amount: result.requested };
 });
 
 // openFutbolTreasuryWithdrawRequest — başkan, günlük %20 hakkının ÜSTÜNDE bir
@@ -16724,7 +16742,7 @@ export const donateFutbolTreasury = onCall(async (request) => {
     tx.update(userRef, { gold: admin.firestore.FieldValue.increment(-cleanAmount), goldTag: goldTag('futbol') });
     tx.update(teamRef, { treasury: admin.firestore.FieldValue.increment(cleanAmount) });
     if (uid === team.managerUid) {
-      tx.update(teamRef, { managerLastActiveDateKey: istanbulDateKey() });
+      tx.update(teamRef, { managerLastActiveDateKey: istanbulDateKey(), managerLastActiveAtMs: Date.now() });
       return true;
     }
     futbolHandlePresidentActivity(teamRef, team, tx);
@@ -17460,6 +17478,7 @@ async function runFutbolPendingManagerPromotionFix() {
         managerConsecutiveLosses: 0,
         managerInactiveStreak: 0,
         managerLastActiveDateKey: istanbulDateKey(),
+        managerLastActiveAtMs: Date.now(),
         managerFirstSalaryImmediate: true,
         autoManaged: false,
         pendingHandoverUid: admin.firestore.FieldValue.delete(),

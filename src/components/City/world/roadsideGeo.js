@@ -4,7 +4,7 @@
 // gidiş şeridinin yanı; sol (−1) = dönüş şeridinin yanı.
 // =============================================================================
 import { frameAt, ROAD_HALF, RIVER, riverMeander, naturalH } from './route.js';
-import { PIST_AREAS, PIST_ROAD } from './pistPlan.js'; // v219: Neon Şehir Pisti
+import { PIST_AREAS, PIST_ROAD, CAR_GATE } from './pistPlan.js'; // v219: Neon Şehir Pisti
 
 const PI = Math.PI;
 export const ss = (a, b, x) => {
@@ -564,6 +564,16 @@ export function geo() {
     const hd = (a.z1 - a.z0) / 2;
     const pd = { key: a.key, kind: a.kind, name: a.name, glyph: a.glyph, cx: a.x0 + hw, cz: a.z0 + hd, ry: 0, y0: 5, x0: -hw, x1: hw, z0: -hd, z1: hd, soft: true, round: a.round || 0, roundT: a.roundT || 0 };
     pd.yAt = () => 5.05;
+    // v237: pist girişindeki araç kapısının önü (kapı görevlisinin durduğu asfalt yama, pist.js: tL + 0,09)
+    // cep zemininden 9 cm yüksek çiziliyor → yürürken ayaklar asfalta gömülüyordu. Yürüme zemini yamanın üstü.
+    if (a.kind === 'pistgiris') {
+      const gx = (CAR_GATE?.x ?? 506) - 3.9;
+      pd.yAt = (lx, lz) => {
+        const x = pd.cx + lx;
+        const z = pd.cz + lz;
+        return Math.abs(x - gx) < 8.3 && Math.abs(z + 207.4) < 5 ? 5.14 : 5.05;
+      };
+    }
     pd.r = Math.hypot(hw, hd) + 2;
     pd.mx = pd.cx;
     pd.mz = pd.cz;

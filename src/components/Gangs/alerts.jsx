@@ -238,6 +238,10 @@ export function useGangAlerts(uid) {
     const leakBet = betReps.some((r) => (r.gangIds || []).includes(gangId) && !r.leaked);
     const reminders = {
       joinWar: gangWar || intelWar,
+      // v237: çete ve polis savaşı ayrı hatırlatma (ikisi de açıksa alt alta + "sadece biri" uyarısı).
+      // Hak (3 saatlik dilim) ortak: birine katılınca slot dolar → ikisi birden söner.
+      joinWarGang: gangWar,
+      joinWarIntel: intelWar,
       takeMoney: gClaim || iClaim,
       report: canReport && (myRoad.length > 0 || myBets.length > 0),
       leak: canLeak && (leakTruck || leakBet),

@@ -88,7 +88,7 @@ export function reminderTarget(id) {
   if (k === 'belediye' || k === 'chat-belediye') return 'belediye';
   if (k.startsWith('pol-')) return 'belediye'; // v160.3: seçim / imza / darbe → Belediyeye git (seçim sandığı orada)
   if (k.startsWith('gang-') || k === 'chat-gang') return 'gang';
-  if (k === 'chat-intel') return 'intel';
+  if (k === 'chat-intel' || k === 'war-intel') return 'intel'; // v237: polis savaşı → teşkilat paneli
   if (k === 'gym') return 'spor_salonu';
   if (k.startsWith('galeri-')) return 'araba_galerisi';
   if (k.startsWith('depo-')) return 'liman_depo';
@@ -241,7 +241,13 @@ export function useOnboarding(gangReminders = null, gangChans = null, { inStadiu
     if (polNeed && POL_REMIND[polNeed]) list.push({ id: `pol-${polNeed}`, ...POL_REMIND[polNeed] });
 
     // v38: çete hatırlatıcıları (bkz. components/Gangs/alerts.jsx)
-    if (gangReminders?.joinWar) list.push({ id: 'gang-war', emoji: '⚔️', text: 'Savaşa katıl' });
+    // v237: çete + polis savaşı ayrı ayrı (eskiden tek "Savaşa katıl" → sadece çete paneline gidiyordu,
+    // polis tarafı hiç hatırlatılmıyordu). İkisi birden açıksa üstte uyarı: hak tek.
+    const wg = Boolean(gangReminders?.joinWarGang ?? gangReminders?.joinWar);
+    const wi = Boolean(gangReminders?.joinWarIntel);
+    if (wg && wi) list.push({ id: 'war-note', note: true, emoji: '⚠️', text: 'Sadece biri için savaşabilirsin' });
+    if (wg) list.push({ id: 'gang-war', emoji: '⚔️', text: wi ? 'Çeten için savaşa katıl' : 'Savaşa katıl' });
+    if (wi) list.push({ id: 'war-intel', emoji: '🚔', text: wg ? 'Polisler için savaşa katıl' : 'Polis teşkilatı için savaşa katıl' });
     if (gangReminders?.takeMoney) list.push({ id: 'gang-money', emoji: '💰', text: 'Çeteden para al' });
     if (gangReminders?.report) list.push({ id: 'gang-report', emoji: '📡', text: 'İhbar et' });
     if (gangReminders?.leak) list.push({ id: 'gang-leak', emoji: '📦', text: 'İçeriği aç' });
@@ -253,7 +259,7 @@ export function useOnboarding(gangReminders = null, gangChans = null, { inStadiu
     list.push(...bizReminders);
 
     return list;
-  }, [matchLive, inStadium, player, actions, vehicles, weapons, weaponsLoading, inventory, invLoading, team, futbolRole, actionsLoading, factoryRunNeeded, todayKey, win, gangReminders?.joinWar, gangReminders?.takeMoney, gangReminders?.report, gangReminders?.leak, bizReminders, belediyeChat, gangChat, intelChat, polNeed]);
+  }, [matchLive, inStadium, player, actions, vehicles, weapons, weaponsLoading, inventory, invLoading, team, futbolRole, actionsLoading, factoryRunNeeded, todayKey, win, gangReminders?.joinWar, gangReminders?.joinWarGang, gangReminders?.joinWarIntel, gangReminders?.takeMoney, gangReminders?.report, gangReminders?.leak, bizReminders, belediyeChat, gangChat, intelChat, polNeed]);
 
   return {
     loading: playerLoading || actionsLoading,

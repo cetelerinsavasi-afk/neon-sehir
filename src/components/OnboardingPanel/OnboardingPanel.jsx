@@ -88,8 +88,8 @@ export default function OnboardingPanel({ gangReminders = null, gangChans = null
   let badgeContent = null;
   if (!onboardingRewardClaimed) {
     badgeContent = rewardReady ? '✅' : remainingTasks;
-  } else if (reminders.length > 0) {
-    badgeContent = reminders.length;
+  } else if (reminders.some((r) => !r.note)) {
+    badgeContent = reminders.filter((r) => !r.note).length; // v237: uyarı satırı sayılmaz
   }
 
   const handleComplete = async () => {
@@ -201,7 +201,13 @@ export default function OnboardingPanel({ gangReminders = null, gangChans = null
                       Şu an hatırlatacak bir şey yok, harika gidiyorsun! 🎉
                     </p>
                   )}
-                  {reminders.map((r) => (
+                  {reminders.map((r) =>
+                    r.note ? (
+                      // v237: uyarı satırı (ör. "Sadece biri için savaşabilirsin") — düğmesiz, altındaki iki hatırlatmanın başlığı
+                      <div key={r.id} className="onboarding-reminder-note">
+                        {r.emoji} {r.text}
+                      </div>
+                    ) : (
                     <div key={r.id} className="onboarding-reminder-item">
                       <span className="onboarding-reminder-emoji">{r.emoji}</span>
                       <span className="onboarding-reminder-text">{r.text}</span>
@@ -219,7 +225,8 @@ export default function OnboardingPanel({ gangReminders = null, gangChans = null
                         </button>
                       )}
                     </div>
-                  ))}
+                    )
+                  )}
                 </div>
               )}
             </div>

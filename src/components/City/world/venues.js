@@ -483,6 +483,23 @@ export function buildBelediyeVenue(lot) {
   P.high.mesh(new THREE.ExtrudeGeometry(tri, { depth: 4.6, bevelEnabled: false }), stone, 0, 9.3, pz - 2.5);
   P.high.item('belediyeamblem', 0, pz + 2.12, 0, 0, { solid: false, y: 7.2, scale: 1 });
   for (let i = 0; i < 3; i++) P.base.box(12 - i * 0.3, 0.1 * (3 - i), 0.5, stone2, 0, 0, pz + 2.25 + i * 0.5, { cast: false });
+  // v237: revak zemini (30 cm) + basamaklar yürüme yüksekliği olarak da kayıtlı — eskiden sadece görüntüydü,
+  // yürüme zemini parsel kaldırımında (0,13) kalıyordu → belediye kapısının önünde ayaklar taşa gömülüyordu
+  const wideSteps = w - bw > 4;
+  P.base.height(0, pz + 1, Math.hypot(Math.max(6.5, w / 2), 5), (lx, lz0) => {
+    const z = pz + 1 + lz0;
+    if (z < FZ) return null; // bina içi: oda zemini
+    const ax = Math.abs(lx);
+    let y = 0;
+    if (ax <= 6 && z <= pz + 2.0) y = 0.3;
+    for (let i = 0; i < 3; i++) {
+      const z0 = pz + 2.0 + i * 0.5;
+      if (ax <= (12 - i * 0.3) / 2 && z >= z0 && z <= z0 + 0.5) y = Math.max(y, 0.1 * (3 - i));
+      const z1 = pz + 2.3 + i * 0.6;
+      if (wideSteps && ax <= (w - 4 - i * 0.6) / 2 && z >= z1 && z <= z1 + 0.6) y = Math.max(y, 0.1 * (3 - i));
+    }
+    return y > 0.14 ? y : null;
+  });
   // saat kulesi
   const cz = bz - 1;
   P.high.box(4.2, 8, 4.2, stone, 0, extH + 1.3, cz);
