@@ -65,7 +65,9 @@ export const PATHS = (() => {
   }
   L.push(catmull(ring));
   // kapılardan halkaya
-  PARK_GATES.forEach((g, i) => L.push(catmull([[g, OUTER.z0 - 1.2], [g + (i % 2 ? 4 : -4), OUTER.z0 - 12], [g * 0.82 + 7, -222 + (i % 2) * 3]])));
+  // v242: kapı yolları şehrin kenarından başlar (şehirdeki yürüyüş yoluna değer — eskiden 1,2 m içeriden başlıyordu,
+  // üstelik şehrin taşan zemini ilk metreleri örtüyordu → iki yol arasında çim boşluk kalıyordu)
+  PARK_GATES.forEach((g, i) => L.push(catmull([[g, OUTER.z0 + 0.2], [g, OUTER.z0 - 3], [g + (i % 2 ? 4 : -4), OUTER.z0 - 12], [g * 0.82 + 7, -222 + (i % 2) * 3]])));
   // ortadan geçen yol (gölet kenarı) + tepeye çıkış + kumsala iniş
   L.push(catmull([[40, -221], [52, -246], [70, -262], [74, -292], [60, -318], [44, -331]]));
   L.push(catmull([[150, -320], [172, -330], [190, -336]]));
@@ -215,7 +217,9 @@ export function buildNorthPark(groundAt) {
   // banklar, lambalar, çöp kutuları (yollar boyunca)
   const benchAt = [];
   PATHS.forEach((pl, pi) => {
-    for (let i = 6; i < pl.length - 4; i += 11) {
+    // v242: kapı yollarında (1–4) şehirden girişin ilk ~20 m'si boş (yolun başında bank / çöp kutusu olmasın)
+    const gate = pi >= 1 && pi <= PARK_GATES.length;
+    for (let i = gate ? 6 + 11 : 6; i < pl.length - 4; i += 11) {
       const [x, z] = pl[i];
       const [nx, nz] = pl[i + 1];
       const yaw = Math.atan2(nx - x, nz - z);

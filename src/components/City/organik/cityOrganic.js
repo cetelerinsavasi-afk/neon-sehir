@@ -19,6 +19,7 @@ import { buildWorld, surfaceAt, groundAt, ALL_LOTS } from './world3d.js';
 import { BOUNDS } from './plan.js';
 import { RD, nearRoads } from './terrain.js';
 import { PARK_LINKS, PARK_LINK_HALF } from './parkLinks.js'; // v241: şehirden parka yürüyüş yolları
+import { fieldA, fieldS } from './gridCore.js'; // v242: yürüyüş yolu kaldırımda bitsin
 
 // v239 — parselin döşemesi (parsel zemini + 0,14): yokuşta parselin ön kenarı kaldırımdan yüksekte kalıyordu,
 // zemin ızgarası (2 m) kenarı yumuşattığı için dükkân önlerinde ayak gömülüyordu. Döşemesi düz olmayan / kendi
@@ -286,7 +287,7 @@ function buildParkLinks() {
         const o = -half + (2 * half * k) / (NC - 1);
         const x = p[0] - tz * o;
         const z = p[1] + tx * o;
-        pos.push(x, surfaceAt(x, z) + yo, z);
+        pos.push(x, groundAt(x, z) + yo, z); // v242: zemine (kaldırımın kenarında kaldırımın altına girer, üstüne çıkmaz)
       }
       if (i) {
         const b = (i - 1) * NC;
@@ -307,12 +308,31 @@ function buildParkLinks() {
     m.name = 'park_yolu';
     kit.group.add(m);
   };
+  // v242: yolun ucu kaldırımın / asfaltın üstündeyse kırpılır — yol kaldırımın arka kenarında başlar (eskiden
+  // kaldırımın üstünden bordüre kadar uzanıyordu). Kaldırımın altında 1 m kalır (birleşim yeri boşluksuz).
+  const paved = (x, z) => fieldS(x, z) < 0.05 || fieldA(x, z) < 0.05;
+  const onPave = (pl, i) => {
+    const [x, z] = pl[i];
+    const a = pl[Math.max(0, i - 1)];
+    const c = pl[Math.min(pl.length - 1, i + 1)];
+    const l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+    const nx = -(c[1] - a[1]) / l;
+    const nz = (c[0] - a[0]) / l;
+    const h = PARK_LINK_HALF + 0.35;
+    return paved(x, z) || paved(x + nx * h, z + nz * h) || paved(x - nx * h, z - nz * h);
+  };
   PARK_LINKS.forEach((L) => {
-    const pl = dense(L.pts);
+    let pl = dense(L.pts);
+    let i0 = 0;
+    while (i0 < pl.length - 2 && onPave(pl, i0)) i0++;
+    let i1 = pl.length - 1;
+    while (i1 > i0 + 2 && onPave(pl, i1)) i1--;
+    pl = pl.slice(Math.max(0, i0 - 1), Math.min(pl.length, i1 + 2));
     ribbon(pl, PARK_LINK_HALF + 0.35, edgeMat, 0.05);
     ribbon(pl, PARK_LINK_HALF, pathMat, 0.07);
     // yol boyunca (uçlardan uzak) sırayla bank / lamba / çöp kutusu — yolun iki yanına
-    for (let i = 7, n = 0; i < pl.length - 5; i += 12, n++) {
+    // v242: yolun başında (caddeden girerken) ve parka değdiği yerde eşya yok — ilk / son 12 m boş
+    for (let i = 13, n = 0; i < pl.length - 12; i += 12, n++) {
       const [x, z] = pl[i];
       const [nx, nz] = pl[i + 1];
       const yaw = Math.atan2(nx - x, nz - z);

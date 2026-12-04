@@ -13,6 +13,7 @@ import {
   STAGE as Ak, FESTIVAL as kk, TRACK as Ck, PIST_PARK as Ok, PIT as Dk, CAR_GATE as jk, FOOT_GATE as Mk, tAt as wk, START_I as Ek, PIT_LANE as Fk,
   SERVICE_ROAD as Pk, SERVICE_END as Nk, distToTrack as YTe, segIdx as Tk, STANDS as nEe, STANDS_X as rEe, PIST_ROAD as Sk,
 } from './pistPlan.js';
+import { branchAt } from './roadsideGeo.js'; // v242: pist yolunun yüksekliği
 
 const soe = THREE;
 const ky = THREE.Float32BufferAttribute;
@@ -32,7 +33,9 @@ function JI(e, t, n, r) {
   let i = [],
     a = [],
     o = [];
-  for (let o = 0; o < e.length; o++) (i.push(e[o][0], n, e[o][1], t[o][0], n, t[o][1]), a.push(e[o][0] / r, e[o][1] / r, t[o][0] / r, t[o][1] / r));
+  // v242: n sayı (sabit yükseklik) ya da (x, z) → y fonksiyonu (pist yolu Neon Petrol'den kapıya yavaşça iner)
+  const Y = typeof n === 'function' ? n : () => n;
+  for (let o = 0; o < e.length; o++) (i.push(e[o][0], Y(e[o][0], e[o][1]), e[o][1], t[o][0], Y(t[o][0], t[o][1]), t[o][1]), a.push(e[o][0] / r, e[o][1] / r, t[o][0] / r, t[o][1] / r));
   for (let t = 0; t < e.length - 1; t++) {
     let e = t * 2;
     o.push(e, e + 2, e + 1, e + 1, e + 2, e + 3);
@@ -92,23 +95,32 @@ function VIe(e, t = 1.5) {
 function walkReg(e, w) {
   if (e && e.__walk) e.__walk.push(w);
 }
-function XI(e, t, n, { y: r = 0.095, center: i = !0, edge: a = !0 } = {}) {
+// v242: yFn (yerel x, z → y) verilirse şerit, çizgiler ve kesikler o yüksekliği izler (sabit r yerine)
+function XI(e, t, n, { y: r = 0.095, center: i = !0, edge: a = !0, yFn: f = null } = {}) {
   let o = VIe(t),
     [s, c] = BIe(o, n);
-  walkReg(e, { k: 'line', pts: o, hw: n, y: r });
-  e.mesh(JI(s, c, r, LN(`asfalt`)), rL(), 0, 0, 0, 0, { cast: !1 });
+  const Y = f || (() => r);
+  walkReg(e, { k: 'line', pts: f ? o.filter(([x, z]) => Math.abs(Y(x, z) - r) < 0.01) : o, hw: n, y: r });
+  e.mesh(JI(s, c, f || r, LN(`asfalt`)), rL(), 0, 0, 0, 0, { cast: !1 });
   let l = YI(J(`#f2f2f2`, 0.6), 4);
   if (a)
     for (let t of [-1, 1]) {
       let [i] = BIe(o, t * (n - 0.35)),
         [a] = BIe(o, t * (n - 0.2));
-      e.mesh(JI(i, a, r + 0.005, 4), l, 0, 0, 0, 0, { cast: !1 });
+      e.mesh(JI(i, a, f ? (x, z) => Y(x, z) + 0.005 : r + 0.005, 4), l, 0, 0, 0, 0, { cast: !1 });
     }
   if (i)
     for (let t = 0; t < o.length - 1; t += 4) {
       let [n, i] = o[t],
         [a, s] = o[Math.min(o.length - 1, t + 2)];
-      e.box(Math.hypot(a - n, s - i), 0.02, 0.14, l, (n + a) / 2, r - 0.01, (i + s) / 2, { ry: -Math.atan2(s - i, a - n), cast: !1 });
+      const y0 = Y(n, i),
+        y1 = Y(a, s),
+        L = Math.hypot(a - n, s - i);
+      const m = e.box(L, 0.02, 0.14, l, (n + a) / 2, (y0 + y1) / 2 - 0.01, (i + s) / 2, { ry: -Math.atan2(s - i, a - n), cast: !1 });
+      if (f && m && Math.abs(y1 - y0) > 1e-4) {
+        m.rotation.order = 'YZX';
+        m.rotation.z = Math.atan2(y1 - y0, L);
+      }
     }
 }
 function HIe(e, t, n, r, i, a, o, s) {
@@ -699,7 +711,18 @@ export function buildPistGirisPad(e, t, n) {
       walkReg(e, { k: 'rect', x0: c.x - Math.abs(c.w) / 2, x1: c.x + Math.abs(c.w) / 2, z0: c.z - Math.abs(c.d) / 2, z1: c.z + Math.abs(c.d) / 2, y: tL + a });
     },
     l = [jk.x, -207];
-  (XI(e, [...Sk, [488, -208.4], [496, -208.3]].map(a), 3.6, { center: !0 }),
+  // v242: Neon Petrol → kapı yolu tek parça asfalt; yüksekliği roadsideGeo'daki pist yolundan (petrolün zemininden
+  // cebin asfaltına iner). Eskiden üstünde bir de köy yolu dokulu ikinci şerit vardı → yolda şerit şerit farklı parçalar.
+  const pyFn = (lx, lz) => {
+    const q = branchAt(lx + t.cx, lz + t.cz);
+    return q && q.b.key === 'pist_yolu' ? Math.max(0.095, q.y + 0.07 - (t.y0 ?? 0)) : 0.095;
+  };
+  {
+    // v242: yolun başı Neon Petrol'ün asfaltına kadar uzar (yol ucu ile petrolün eğik kenarı arasında kum üçgeni kalıyordu)
+    const [x0, z0] = Sk[0], [x1, z1] = Sk[1], L = Math.hypot(x0 - x1, z0 - z1) || 1;
+    XI(e, [[x0 + ((x0 - x1) / L) * 3.5, z0 + ((z0 - z1) / L) * 3.5], [x0, z0]].map(a), 3.6, { center: !1, edge: !1, yFn: pyFn });
+  }
+  (XI(e, [...Sk, [488, -208.4], [496, -208.3]].map(a), 3.6, { center: !0, yFn: pyFn }),
     XI(e, [l, [jk.x, -199], [jk.x, t.cz + t.z1 + 0.6]].map(a), 3.9, { center: !1 }),
     XI(
       e,

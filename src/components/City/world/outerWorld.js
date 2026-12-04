@@ -21,6 +21,7 @@ import { buildRoadside, buildRoadsidePad } from './roadside.js';
 import { TOWN_LAYOUT } from './townLayout.js'; // v234: Kervankent'in binasız harita verisi
 import { Animals } from './animals.js';
 import { PARK, inPark, parkCarve, buildNorthPark, pondY, inPond } from './northPark.js';
+import { cityLipH } from '../organik/edge.js'; // v242
 import { BEACH_RECT, DECKS, coastH, SEA_Y } from '../coast.js';
 import { geo as rsGeo, padAt, branchAt, toPad, fromPad, carve as rsCarve, nearFeature, BR_HALF, pierLocal } from './roadsideGeo.js';
 import { KORDON_X, COAST_X, OUTER, EAST_GATE_Z } from '../cityLayout.js';
@@ -862,7 +863,13 @@ function worldSteps(W, mobile, lazy = false) {
     W.terrain.name = 'arazi';
     W.tiles = tileTerrain(terr.mesh, mobile ? 320 : 256);
     W.tiles.forEach((m) => W.terrain.add(m));
-    W.groundAt = terr.sample;
+    // v242: şehrin kenarından taşan zemin şeridi (gridCore › cityLipH) dış arazinin üstündeyse onun yüksekliği —
+    // parkın yolları / ağaçları / yürüyüş şeritte görünen zemine oturur
+    W.groundAt = (x, z) => {
+      const g = terr.sample(x, z);
+      const l = cityLipH(x, z);
+      return l != null && l > g ? l : g;
+    };
     W.outerRoot.add(W.terrain);
   });
   step(46, () => {

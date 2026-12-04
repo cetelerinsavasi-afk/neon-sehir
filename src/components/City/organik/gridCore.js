@@ -218,6 +218,26 @@ function gAt(arr, x, z) {
   return arr[k] * (1 - u) * (1 - v) + arr[k + 1] * u * (1 - v) + arr[k + GRID.W] * (1 - u) * v + arr[k + GRID.W + 1] * u * v;
 }
 export const groundAt = (x, z) => gAt(G, x, z);
+// v242 — ŞEHİR KENARI DUDAĞI: şehrin zemin kareleri kuzeyde (park) ve doğuda (karargahlar / otoyol) kenardan ~3 m
+// dışarı taşar. Eskiden taşan şerit şehrin yüksekliğinde düz devam ediyordu → dış arazinin (park) 15–20 cm üstünde
+// kalıp parkın yollarını örtüyor, ucunda basamak bırakıyor, yürürken ayak gömülüyordu. Artık kenardan dışarı doğru
+// yumuşakça 1 m iner (dış arazinin altına girer); fizik de aynı yüksekliği kullanır (outerWorld › W.groundAt).
+export const LIP_W = 3.2;
+export function lipDist(x, z) {
+  return Math.max(BOUNDS.z0 - z, x - BOUNDS.x1);
+}
+export function lipDrop(x, z) {
+  const d = lipDist(x, z);
+  if (d <= 0) return 0;
+  const t = Math.min(1, d / LIP_W);
+  return t * t * (3 - 2 * t);
+}
+// taşan şeridin görünen yüksekliği (şerit dışında null)
+export function cityLipH(x, z) {
+  const d = lipDist(x, z);
+  if (d <= 0 || d > LIP_W + 1.5 || x < BOUNDS.x0 - 2 || z > BOUNDS.z1 + 1) return null;
+  return groundAt(x, z) - 0.03 - lipDrop(x, z);
+}
 export const fieldA = (x, z) => gAt(FA, x, z);
 export const fieldS = (x, z) => gAt(FS, x, z);
 // yüzey türleri: görünen yol / kaldırım ağıyla birebir aynı (aynı alanlardan) → araç görünmez basamağa takılmaz

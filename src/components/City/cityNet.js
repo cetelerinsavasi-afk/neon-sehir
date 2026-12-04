@@ -466,7 +466,7 @@ export function createCityNet({ uid, name, avatar, onPlayer, onPlayerGone, onCar
         myCarCell = cc;
         lastCar = null;
       }
-      const moved = !lastCar || Math.hypot(car.x - lastCar.x, car.z - lastCar.z) > 0.15 || Math.abs(car.y - lastCar.y) > 0.02 || car.d !== lastCar.d || car.dn !== lastCar.dn || car.v !== lastCar.v || car.m !== lastCar.m || car.j !== lastCar.j || Math.abs(car.s - lastCar.s) > 1.5;
+      const moved = !lastCar || Math.hypot(car.x - lastCar.x, car.z - lastCar.z) > 0.15 || Math.abs(car.y - lastCar.y) > 0.02 || car.d !== lastCar.d || car.dn !== lastCar.dn || car.fl !== lastCar.fl || car.v !== lastCar.v || car.m !== lastCar.m || car.j !== lastCar.j || Math.abs(car.s - lastCar.s) > 1.5;
       if ((moved && now - lastCarAt >= DRIVE_MS * Math.min(2, k)) || now - lastCarAt >= HEARTBEAT_MS * 3) {
         // tam kayıt: ilk yazım / hücre değişti / araç, modifiye ya da iş durumu değişti / 15 sn'de bir
         const full = !lastCar || car.v !== lastCar.v || car.m !== lastCar.m || car.j !== lastCar.j || now - lastCarFullAt > CAR_FULL_MS;

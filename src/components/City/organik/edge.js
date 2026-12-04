@@ -6,6 +6,7 @@ import { district } from './fill.js';
 
 ensureGrids(BAKED, district);
 export const cityEdgeH = (x, z) => groundAt(x, z);
+export { cityLipH } from './gridCore.js'; // v242
 
 // v239 — aktivite parkının ESKİ çerçevesindeki (merkez −80, 80; dönüşsüz) bir nokta → dünya (organik parselde)
 import { prepareLots } from './gridCore.js';

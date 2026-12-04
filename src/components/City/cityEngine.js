@@ -31,7 +31,9 @@ import { ANIMAL_BY_KEY } from '../../../functions/animalData.js'; // v198: evdek
 import { botAvatar, botDefaults, botJobOf, botLabel, cleanBotConfig } from '../../../functions/botData.js'; // v198: evdeki botlar
 import { createMap } from './world/map.js';
 import { applyImpact, findContact, impactParams, yawInertia, spring, airPitch } from './carImpact.js'; // v193 çarpma + uçuş
-import { riderKind, ejectCheck, encodeFj, decodeFj, launchFj, stepRagdoll, ragdollFrame, ragdollHeading, ragdollSpin, limbPose, stepFallenBike } from './riderEject.js'; // v216 binekten fırlama
+import { riderKind, ejectCheck, encodeFj, decodeFj, launchFj, stepRagdoll, ragdollFrame, ragdollSpin, limbPose, stepFallenBike } from './riderEject.js'; // v216 binekten fırlama
+import { FLIP, wrapA, startTip, isOver, stepFlipAir, landFlip, stepFlipGround, flipLift, flipFriction } from './carFlip.js'; // v242 takla / ters kalma
+import { getUpPlan, getUpPose } from './getUp.js'; // v242 yerden kalkma
 import { geo as rsGeo, fromPad } from './world/roadsideGeo.js';
 import { LOT_TYPES } from './cityPlan.js';
 import { VENUES as GAME_VENUES } from '../../../functions/venueLayouts.js';
@@ -1316,6 +1318,9 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     k.zones.forEach((z, i) => {
       const p = z.o.getWorldPosition(tv);
       const zz = { ...z, o: undefined, id: `${k.group.name}_${i}_${Math.round(p.x)}_${Math.round(p.z)}`, x: p.x, z: p.z, out: yawOf(k.group.matrixWorld) };
+      // v242: bölgenin yüksekliği kitin zeminine göre (organik şehirde parseller 3–11 m yüksekte; çarşıdaki
+      // görünüm dükkânları / stüdyolar y: 0,16 veriyordu → oyuncu 1,6 m'den uzak sayılıp düğme hiç çıkmıyordu)
+      if (z.y != null) zz.y = p.y + z.y;
       // v229: koltuğa bağlı bölge (stüdyo / atölye istasyonu) — koltuğun yeri kitin yerelinden dünyaya
       if (z.chairLocal) {
         k.group.updateWorldMatrix(true, false);
@@ -3539,6 +3544,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       rcars.set(uid, c);
     }
     c.dn = Number(st.dn) || 0; // v216.3: devrik motor / bisiklet (−1 / 1: hangi yana)
+    c.fl = Number(st.fl) || 0; // v242: takla / ters duran araba (yuvarlanma açısı)
     // v149: kaydın ölçüldüğü an — gönderenin (sunucuya göre düzeltilmiş) saati. Sunucu damgası
     // (t) ağ gecikmesiyle oynar; her kayıtta araba ileri-geri sıçrıyordu ("yarım saniyede bir takılma").
     // v154 — SAAT FARKI DÜZELTMESİ (bilgisayarda "ışınlanan araba"): kaydın zamanı gönderenin
@@ -3850,6 +3856,15 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         const want = c.dn ? c.dn * 1.38 : clamp((-c.spd * dy) / Math.max(dt, 1e-3) * (horse ? 0.008 : 0.045), horse ? -0.08 : -0.6, horse ? 0.08 : 0.6); // v216.3: devrikse yan yatar
         c.roll = (c.roll || 0) + (want - (c.roll || 0)) * Math.min(1, dt * (c.dn ? 5 : 6));
         c.v.tilt.rotation.z = c.roll;
+      } else if (c.fl || c.frs) {
+        // v242: diğer oyuncunun takla atan / ters duran arabası
+        if (!c.v.flipH) flipHOf(c.v);
+        if (c.v.tiltY0 == null) c.v.tiltY0 = c.v.tilt.position.y;
+        c.frs = c.frs || 0;
+        c.frs = wrapA(c.frs + wrapA((c.fl || 0) - c.frs) * Math.min(1, dt * 7));
+        if (!c.fl && Math.abs(c.frs) < 0.01) c.frs = 0;
+        c.v.tilt.rotation.z = c.frs;
+        c.v.tilt.position.y = c.v.tiltY0 + flipLift(c.v, 0, c.frs);
       }
       c.v.gait?.(c.spd, dt, dy / Math.max(dt, 1e-3)); // v159.4: diğer oyuncuların atı da adım atar
       c.v.wheels.forEach((w) => {
@@ -4413,6 +4428,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       v.root.add(tail);
     }
     myCar = { v, id, mk, x: spot.x, z: spot.z, y: groundY(spot.x, spot.z), yaw: spot.yaw, vx: 0, vz: 0, steer: 0, roll: 0, pitch: 0, lastVF: 0, spawnT: 0, skidD: 0, gp: 0 };
+    flipHOf(v); // v242: taklada gövdenin yüksekliği
     setPax(myCar, myJob.on ? myJob.pax : 0); // v152: tır dorsesiz başlar
     scene.add(v.root);
     v.root.position.set(spot.x, myCar.y, spot.z);
@@ -4443,6 +4459,15 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     self.path = null;
     return { ok: true, name: v.def.name, x: spot.x, z: spot.z };
   }
+  // v242 — gövdenin yüksekliği (takla açısında en alçak köşe zemine değsin); döndürülmemiş hâlinden bir kez
+  function flipHOf(v) {
+    if (v.flipH || !v.tilt) return;
+    v.root.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(v.tilt);
+    const sc = v.root.scale.y || 1;
+    v.flipH = bb.isEmpty() ? 1.4 : clamp((bb.max.y - bb.min.y) / sc, 0.9, 4.6);
+  }
+  const twoWheelish = (v) => Boolean(v.moto || v.walker || v.ride);
   function enterCar() {
     if (!myCar || driving || fall) return;
     // v216: devrilmiş motoru / bisikleti kaldır
@@ -4468,7 +4493,9 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     }
     zoneKey = '__drive__';
   }
-  function exitCar() {
+  // v242: user = oyuncu kendisi indi (araba yoluna devam eder, hızlıysa atlar); ışınlanma / mekâna girme gibi
+  // programlı inişlerde araba eskisi gibi durur
+  function exitCar(user = false) {
     if (!driving) return;
     const c = myCar;
     const fx = Math.sin(c.yaw);
@@ -4497,8 +4524,21 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         self.z = f.z;
       }
     }
-    c.vx = 0;
-    c.vz = 0;
+    // v242: araba gidiyorsa durmaz — gazı bırakılmış gibi yoluna devam eder (stepLooseCar). At / deve durur,
+    // sürücüsüz motor / bisiklet devrilip kayar.
+    const sp = Math.hypot(c.vx, c.vz);
+    const rk = riderKind(c.v);
+    if (!user || rk === 'horse' || rk === 'camel' || sp < 0.6) {
+      c.vx = 0;
+      c.vz = 0;
+    } else {
+      c.loose = { kind: rk || 'car', coast: !rk };
+      if (rk === 'moto' || rk === 'bike') {
+        c.down = true;
+        c.fall = (c.steer || 0) > 0 ? -1 : 1;
+        c.rollV = c.fall * 2.5;
+      }
+    }
     me.y = groundY(self.x, self.z, -1, c.y); // v167: arabanın seviyesinde (köprü üstü / altı)
     me.sitting = false;
     me.inCar = false;
@@ -4507,6 +4547,12 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     self.camYaw = c.yaw + Math.PI * 0.85;
     first = true;
     zoneKey = '__exit__';
+    // v242: hızlı giderken inilirse (≥ 30 km/sa) sürücü kapıdan atlar: yere düşer, yuvarlanır, kalkar
+    if (user && sp > 8.5 && !c.air && !fall) {
+      const lx2 = Math.cos(c.yaw);
+      const lz2 = -Math.sin(c.yaw);
+      startMyFall({ x: self.x, y: me.y + 0.75, z: self.z, vx: c.vx * 0.8 + lx2 * 2.2, vz: c.vz * 0.8 + lz2 * 2.2, yaw: c.yaw, kind: 'car', seed: (Date.now() & 0xffff) + 1 }, null);
+    }
   }
 
   // v193 — çarpma noktası + itki (carImpact.js). Dönen: { vn, vt, px, pz, nx, nz } ya da null
@@ -4553,6 +4599,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   const ejQ = new THREE.Quaternion();
   const ejM = new THREE.Matrix4();
   const ejA = [new V(), new V(), new V()];
+  const upEuler = new THREE.Euler(); // v242: kalkış duruşu
   // v216.3 — ÇOK OYUNCULU: uçuş ağdan GÖNDERİLMEZ. Fırlayan oyuncu kendi durumuna bir kez başlangıcı
   // ekler (fj: "x,y,z,vx,vz,yaw,tür,tohum", ≈ 50 harf — zaten giden konum yazımının içinde, ek yazım yok);
   // her cihaz aynı fiziği aynı başlangıçtan kendisi oynatır. Arka yolcu sürücünün fırladığını görünce
@@ -4641,8 +4688,75 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     startMyFall(L, owner);
   }
   // sürücüsüz binek: hareket + engel (carFree), devrilen iki teker yan yatar
+  // v242 — sürücüsüz yuvarlanan araba (sürücü inince gazı bırakılmış gibi): yokuş, sürtünme, direksiyon
+  // yavaşça düzelir, duvara / arabaya çarpar (itki), takla sürer. Durunca artık hesaplanmaz.
+  function stepCoastCar(c, dt) {
+    const P = c.v.def.phys || { steer: 0.8 };
+    let fx = Math.sin(c.yaw);
+    let fz = Math.cos(c.yaw);
+    let vF = c.vx * fx + c.vz * fz;
+    c.steer = (c.steer || 0) * Math.exp(-dt * 1.6);
+    if (!c.flying && !isOver(c)) {
+      const yr = (vF * Math.tan((c.steer * P.steer) / (1 + Math.abs(vF) * 0.045))) / (c.v.wb || 2.6);
+      c.yaw += yr * dt;
+    }
+    if (c.spin) {
+      c.yaw += c.spin * dt;
+      c.spin = Math.abs(c.spin) < 0.02 ? 0 : c.spin * Math.exp(-dt * (c.air ? 0.3 : 2.4));
+    }
+    if (c.yaw > Math.PI || c.yaw < -Math.PI) c.yaw = Math.atan2(Math.sin(c.yaw), Math.cos(c.yaw));
+    fx = Math.sin(c.yaw);
+    fz = Math.cos(c.yaw);
+    const sx = fz;
+    const sz = -fx;
+    vF = c.vx * fx + c.vz * fz;
+    let vL = c.vx * sx + c.vz * sz;
+    if (!c.flying) {
+      const over = isOver(c);
+      const before = vF;
+      let acc = over ? -Math.sign(vF) * flipFriction(c) : -vF * 0.06 - Math.sign(vF) * 2.4;
+      if (c.gp && !over) acc -= 9.8 * c.gp * 0.3;
+      vF += acc * dt;
+      if (Math.sign(vF) !== Math.sign(before) && Math.abs(vF) < 1) vF = 0;
+      vL *= Math.exp(-(over ? 3 : Math.max(3.2, (c.v.def.phys?.grip || 5) - Math.abs(vF) * 0.09)) * dt);
+    }
+    c.vx = fx * vF + sx * vL;
+    c.vz = fz * vF + sz * vL;
+    const nx = c.x + c.vx * dt;
+    const nz = c.z + c.vz * dt;
+    if (!carFree(nx, nz, c.yaw)) {
+      c.x = nx;
+      c.z = nz;
+    } else {
+      const im = carImpactAt(c, nx, nz);
+      if (im) {
+        carJolt(c, im, dt);
+        if (im.vn > 3) sound.thump(Math.min(30, im.vn * 1.3));
+        const tx = c.x + c.vx * dt;
+        const tz = c.z + c.vz * dt;
+        if (!carFree(tx, tz, c.yaw)) {
+          c.x = tx;
+          c.z = tz;
+        }
+      } else {
+        c.vx *= -0.2;
+        c.vz *= -0.2;
+      }
+    }
+    unstick(c);
+    c.coastVF = vF;
+    if (Math.hypot(c.vx, c.vz) < 0.05 && !c.air && !c.tum) {
+      c.vx = c.vz = c.spin = 0;
+      c.coastVF = 0;
+      c.loose = null;
+    }
+  }
   function stepLooseCar(c, dt) {
     const L = c.loose;
+    if (L.coast) {
+      stepCoastCar(c, dt);
+      return;
+    }
     if (L.still) {
       stepFallenBike(c, dt); // yerde yatık kalır (updateCarVisual roll'u kullanır)
       return;
@@ -4716,22 +4830,28 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       F.rest = rd.rest ? F.rest + dt : 0;
       // v216.2: durunca gövde donar, ~0,5 sn sonra kalkar. Yedek: 8 sn
       if (F.rest > 0.5 || rd.t > 8) {
-        const yaw = ragdollHeading(rd);
-        F.up = { t: 0, q0: F.q.clone(), p0: F.o.clone(), q1: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), yaw };
+        // v242: yattığı yöne göre kalkış sırası (yüzüstü: itip dize · sırtüstü: oturup çömelerek) — getUp.js
+        const hd = ejA[1].set(0, 1, 0).applyQuaternion(F.q);
+        const fr = ejA[2].set(0, 0, 1).applyQuaternion(F.q);
+        const plan = getUpPlan([hd.x, hd.y, hd.z], [fr.x, fr.y, fr.z]);
+        F.up = { t: 0, q0: F.q.clone(), p0: F.o.clone(), qk: new THREE.Quaternion(), plan, yaw: plan.yaw };
       }
     } else {
       const U = F.up;
-      U.t += dt / 1.1;
-      const k = Math.min(1, U.t);
-      const e = k * k * (3 - 2 * k);
+      U.t += dt;
       const hip = fig.m3?.hipH || AVATAR_3D_HIP;
       const gy = groundY(U.p0.x, U.p0.z, -1, U.p0.y);
-      F.q.slerpQuaternions(U.q0, U.q1, e);
-      F.o.set(U.p0.x, U.p0.y + (gy + hip - U.p0.y) * e, U.p0.z);
-      fig.rag = { o: F.o, q: F.q, lp: limbPose(0, 0, 0), k: 1 - e, crouch: Math.sin(e * Math.PI) };
-      if (U.t >= 1) {
+      const P = getUpPose(U.plan, U.t, hip);
+      U.qk.setFromEuler(upEuler.set(P.pitch, U.plan.yaw, 0, 'YXZ'));
+      // ilk 0,3 sn: ragdoll'un yattığı açıdan (yan yatmış olabilir) kalkış sırasının başına yumuşak geçiş
+      const b = Math.min(1, U.t / 0.3);
+      const be = b * b * (3 - 2 * b);
+      F.q.slerpQuaternions(U.q0, U.qk, be);
+      F.o.set(U.p0.x, U.p0.y + (gy + P.h - U.p0.y) * be, U.p0.z);
+      fig.rag = { o: F.o, q: F.q, lp: { arms: P.arms, legs: P.legs }, k: P.k };
+      if (U.t >= U.plan.dur) {
         fig.rag = null;
-        fig.faceYaw(U.yaw);
+        fig.faceYaw(U.plan.yaw);
         return true;
       }
     }
@@ -4808,6 +4928,16 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     if (keys.KeyA || keys.ArrowLeft) st = -1;
     if (keys.KeyD || keys.ArrowRight) st = 1;
     if (keys.Space) hand = true;
+    // v242: ters / yan duran (ya da takla atan) arabada gaz, fren, direksiyon tutmaz; direksiyon gövdeyi
+    // sallayıp döndürür (updateCarVisual › stepFlipGround)
+    const flipOn = !twoWheelish(c.v);
+    const over = flipOn && isOver(c);
+    c.rock = over && Math.abs(wrapA(c.fr || 0)) > 0.6 && Math.abs(c.frv || 0) < 3 && !c.air ? st : 0;
+    if (over) {
+      thr = 0;
+      st = 0;
+      hand = false;
+    }
     // 1) direksiyon (hızlandıkça daha az döner)
     let fx = Math.sin(c.yaw);
     let fz = Math.cos(c.yaw);
@@ -4878,7 +5008,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       // v163: havada gaz / fren tutmaz, sadece hava direnci
       acc = -vF * 0.02;
       braking = false;
-    }
+    } else if (over) acc = -Math.sign(vF) * flipFriction(c); // v242: yan / tavan üstünde kayar
     const before = vF;
     vF += acc * dt;
     if (!thr && !c.flying && Math.sign(vF) !== Math.sign(before)) vF = 0;
@@ -4895,7 +5025,8 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       if (Math.abs(vF) > maxV) vF += (Math.sign(vF) * maxV - vF) * Math.min(1, dt * 1.8);
     }
     const grip = hand ? 1.4 : Math.max(3.2, P.grip - Math.abs(vF) * 0.09);
-    if (!c.flying) vL *= Math.exp(-grip * dt);
+    const vLpre = vL; // v242: devrilme denetimi (tutunmadan önceki yan kayma)
+    if (!c.flying) vL *= Math.exp(-(over ? 3 : grip) * dt);
     c.vx = fx * vF + sx * vL;
     c.vz = fz * vF + sz * vL;
     // v157: otoyolda en yakın rota noktası (bariyer / köprü / tünel için)
@@ -4970,6 +5101,35 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       }
     }
     if (!lane) unstick(c);
+    // v242 — DEVRİLME: yana kayarken bordüre / basamağa / duvara takılınca, arazide hızla yan kayınca ya da
+    // sert yan çarpmada araba kayma yönüne devrilir (takla). İki teker / binekler hariç.
+    if (flipOn && !over && !c.air && !lane) {
+      const latV = Math.abs(vLpre) > Math.abs(vL) ? vLpre : vL;
+      const sg = Math.sign(latV);
+      let trip = 0;
+      if (Math.abs(latV) > FLIP.tripLat) {
+        const off = c.v.halfW + 0.55;
+        const gS = groundY(c.x + sx * sg * off, c.z + sz * sg * off, carHint, c.y);
+        if (gS - c.y > 0.1 && gS - c.y < 1.2) trip = 1; // bordür / basamak
+        const m = W.modeAt(c.x, c.z);
+        if (m !== 'city' && m !== 'town' && m !== 'hwy' && Math.abs(latV) > FLIP.tripOff) trip = 1; // arazi
+      }
+      if (impact) {
+        const side = impact.nx * sx + impact.nz * sz; // çarpma normalinin yan bileşeni
+        if (Math.abs(side) > 0.6 && (impact.vn > FLIP.sideHit || (Math.abs(latV) > FLIP.tripLat * 0.8 && impact.vn > 6))) trip = Math.max(trip, impact.vn / 12);
+      }
+      if (trip) {
+        const L0 = Math.max(Math.abs(latV), impact ? impact.vn : 0);
+        startTip(c, -sg * Math.min(10, 2.4 + L0 * 0.42), 0, 1.6 + Math.min(4, L0 * 0.14));
+        // yan kayma büyük ölçüde gövdenin dönüşüne geçer
+        const k = 0.55;
+        c.vx -= sx * vL * (1 - k);
+        c.vz -= sz * vL * (1 - k);
+        camShake = Math.max(camShake, 0.35);
+        sound.thump(Math.min(30, L0 * 1.6));
+        onEvent?.({ type: 'carFlip' });
+      }
+    }
     // v193: sertlik = duvara doğru kapanma hızı (sürtünerek geçmek kaza sayılmaz); kıvılcım + gövde sarsıntısı
     const hard = impact ? impact.vn : hit ? spd * 0.5 : 0;
     if (impact) carJolt(c, impact, dt);
@@ -5070,7 +5230,44 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     c.gpPrev = c.gp || 0;
     c.grPrev = c.gr || 0;
     c.gp = slopeOf(c, c.gp || 0, dt, carHint);
+    const wasAir = Boolean(c.air);
+    const vyPre = c.vy || 0;
     const landHit = carVertical(c, carGroundY(c, carHint), vF, dt); // v167: suda yüzeye yakın
+    // v242 — TAKLA: havada dönüş sürer (rampadan yana yatarak kalkınca yuvarlanmaya başlar), yere değince
+    // gövde en yakın yüzüne yerleşir (tekerlek, yan, tavan); ters / yan kalabilir
+    if (!twoWheelish(v)) {
+      if (c.air) {
+        if (!wasAir && Math.abs(c.grV || 0) > 1.4) c.frv = (c.frv || 0) + (c.grV || 0) * 1.3;
+        stepFlipAir(c, dt);
+      } else {
+        if (wasAir && (c.tum || c.fr || c.fp)) {
+          const lf = landFlip(c, Math.max(0, -vyPre));
+          if (lf.yawFlip) c.yaw = wrapA(c.yaw + Math.PI);
+          if (lf.slam > 0.3 && c === myCar) {
+            camShake = Math.max(camShake, Math.min(0.55, lf.slam * 0.5));
+            sound.thump(10 + lf.slam * 18);
+            puff(c.x, c.y, c.z);
+          }
+        }
+        if (c.tum || c.fr) {
+          const was = c.fr;
+          const rest = stepFlipGround(c, v, dt, c === myCar && driving ? c.rock || 0 : 0);
+          // yüzüne çarpma (yuvarlanırken): toz + ses
+          if (c === myCar && Math.floor((was + Math.PI * 4) / (Math.PI / 2)) !== Math.floor((c.fr + Math.PI * 4) / (Math.PI / 2)) && Math.abs(c.frv) > 1.2) {
+            puff(c.x, c.y, c.z);
+            sound.thump(Math.min(24, 6 + Math.abs(c.frv) * 2.5));
+            camShake = Math.max(camShake, 0.25);
+          }
+          if (rest === 0) {
+            if (c.overSent && c === myCar && driving) onEvent?.({ type: 'carUpright' });
+            c.overSent = false;
+          } else if (rest != null && !c.overSent) {
+            c.overSent = true;
+            if (c === myCar && driving) onEvent?.({ type: 'carOver' });
+          }
+        }
+      }
+    }
     if (landHit > 6 && c === myCar && driving) {
       camShake = Math.min(0.5, landHit * 0.035);
       sound.thump(landHit * 0.8);
@@ -5093,9 +5290,12 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     v.root.position.set(c.x, c.y, c.z);
     v.root.rotation.set(-Math.atan(c.gp), c.yaw, Math.atan(c.gr || 0));
     if (v.tiltY0 == null) v.tiltY0 = v.tilt.position.y;
-    v.tilt.position.y = v.tiltY0 + su;
-    v.tilt.rotation.set(c.pitch + jp, 0, c.roll + jr);
+    const fpA = c.fp || 0;
+    const frA = c.fr || 0;
+    v.tilt.position.y = v.tiltY0 + su + (fpA || frA ? flipLift(v, fpA, frA) : 0); // v242: takla — köşe zemine değer
+    v.tilt.rotation.set(c.pitch + jp + fpA, 0, c.roll + jr + frA);
     v.wheels.forEach((w) => {
+      if (frA && Math.abs(wrapA(frA)) > 0.6) return; // v242: ters / yan — tekerlekler dönmez
       w.spin.rotation.z -= (vF * dt) / w.r;
       if (w.front && !w.moto) w.pivot.rotation.y = delta;
     });
@@ -6652,7 +6852,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     if (myCar) {
       if (!driving) {
         if (myCar.loose) stepLooseCar(myCar, dt); // v216: sürücüsüz kalan binek (devrilen motor kayar, at geri çekilir)
-        updateCarVisual(myCar, dt, 0, 0, false, false);
+        updateCarVisual(myCar, dt, myCar.loose?.coast ? myCar.coastVF || 0 : 0, 0, false, false); // v242: yuvarlanan araba
       }
       if (myCar.spawnT < 1) {
         myCar.spawnT = Math.min(1, myCar.spawnT + dt * 2.6);
@@ -9170,7 +9370,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     dbgWalk: () => ({ x: self.x, z: self.z, fx: ring.position.x, fz: ring.position.z, on: ring.visible, rp: self.repath || 0, fps: Math.round(1 / Math.max(0.001, dbgDt)) }),
     callCar,
     enterCar,
-    exitCar,
+    exitCar: () => exitCar(true), // v242: oyuncunun "İn" düğmesi
     sit: (st) => sitAt(st && st !== 'near' ? st : nearestSeat()),
     stand: () => standUp(),
     inAir: () => Boolean(extras?.heliBusy?.()), // v229: helikopterdeyim (pilot / yolcu) → yol tarifi dümdüz
@@ -9357,7 +9557,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       const fx = Math.sin(myCar.yaw);
       const fz = Math.cos(myCar.yaw);
       // ct: ölçüm anı (sunucu saatine göre) — alıcı tahmini buna göre yapar
-      return { ...(myCar.mk ? { m: myCar.mk } : {}), ct: Date.now(), v: myCar.id, x: Math.round(myCar.x * 100) / 100, z: Math.round(myCar.z * 100) / 100, y: Math.round(myCar.yaw * 1000) / 1000, s: Math.round((myCar.vx * fx + myCar.vz * fz) * 10) / 10, st: Math.round((myCar.steer || 0) * 100) / 100, d: driving ? 1 : 0, ...(myJob.on ? { j: 1 + myJob.pax } : {}), ...(twoWheel(myCar) ? { dn: myCar.down ? myCar.fall || 1 : 0 } : {}) }; // v216.3: dn = devrik motor / bisiklet
+      return { ...(myCar.mk ? { m: myCar.mk } : {}), ct: Date.now(), v: myCar.id, x: Math.round(myCar.x * 100) / 100, z: Math.round(myCar.z * 100) / 100, y: Math.round(myCar.yaw * 1000) / 1000, s: Math.round((myCar.vx * fx + myCar.vz * fz) * 10) / 10, st: Math.round((myCar.steer || 0) * 100) / 100, d: driving ? 1 : 0, ...(myJob.on ? { j: 1 + myJob.pax } : {}), ...(twoWheel(myCar) ? { dn: myCar.down ? myCar.fall || 1 : 0 } : {}), ...(Math.abs(myCar.fr || 0) > 0.05 ? { fl: Math.round(wrapA(myCar.fr) * 100) / 100 } : {}) }; // v216.3: dn = devrik motor / bisiklet · v242: fl = takla / ters (yuvarlanma açısı)
     },
     myCarSeats: () => (myCar ? myCar.v.def.seats || 1 : 0),
     // --- v151 meslek ---------------------------------------------------------------

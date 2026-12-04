@@ -1069,6 +1069,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
             lastCrash = Date.now();
             setHitFx({ k: lastCrash, a: Math.min(1, (e.speed - 6) / 14) });
           }
+          if (e.type === 'carOver') flash('🙃 Araba devrildi · döndürmek için sola / sağa bas (ya da in)'); // v242
           if (e.type === 'stadiumGoal' && e.inside) flash(`⚽ GOOOL! ${e.name}${e.scorer ? ` · ${e.scorer}` : ''} · ${e.home} ${e.hs}-${e.as} ${e.away}`);
           if (e.type === 'rideLost') {
             netRef.current?.releaseSeat();

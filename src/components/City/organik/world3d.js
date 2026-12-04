@@ -26,7 +26,7 @@ import { buildCasinoExt, buildBelediyeExt, buildCamiiExt, buildKarakolExt, build
 import { RD, H0, nearRoads, lotPadHeight, lotSD, lotCorners } from './terrain.js';
 import { buildFillers, district, inSanayi } from './fill.js';
 import { makeTree, grassTexture } from './trees.js';
-import { GRID, G, S, FA, FS, PV, BT, CITY, ALL_LOTS, DRIVES, sanH, walkAt, inDrive, driveAt, groundAt, fieldA, fieldS, ASPH_Y, WALK_Y, STAIRS, surfaceAt, ensureGrids, pavedWeight } from './gridCore.js';
+import { GRID, G, S, FA, FS, PV, BT, CITY, ALL_LOTS, DRIVES, sanH, walkAt, inDrive, driveAt, groundAt, fieldA, fieldS, ASPH_Y, WALK_Y, STAIRS, surfaceAt, ensureGrids, pavedWeight, lipDrop } from './gridCore.js';
 import { BAKED } from './gridData.js';
 export { GRID, ALL_LOTS, DRIVES, sanH, walkAt, driveAt, groundAt, fieldA, fieldS, ASPH_Y, WALK_Y, STAIRS, surfaceAt };
 
@@ -768,6 +768,7 @@ function terrainH(x, z) {
     const k = j * GRID.W + i;
     if (FS[k] < 0.05 || FA[k] < 0.05) y -= 0.3;
   }
+  y -= lipDrop(x, z); // v242: kenardan taşan şerit dış arazinin altına iner (gridCore › cityLipH)
   if (x < BOUNDS.x0 - 1 || z > BOUNDS.z1 + 1) y = -3;
   return y;
 }

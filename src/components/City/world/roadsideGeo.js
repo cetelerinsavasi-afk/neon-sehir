@@ -4,6 +4,7 @@
 // gidiş şeridinin yanı; sol (−1) = dönüş şeridinin yanı.
 // =============================================================================
 import { cityEdgeH } from '../organik/edge.js'; // v239
+import { BOUNDS as CITY_B } from '../organik/plan.js'; // v242
 import { frameAt, ROAD_HALF, RIVER, riverMeander, naturalH } from './route.js';
 import { PIST_AREAS, PIST_ROAD } from './pistPlan.js'; // v219: Neon Şehir Pisti
 
@@ -541,7 +542,8 @@ export function geo() {
   {
     // v241: organik şehrin doğu kaldırımı x 205'e kadar — yol kaldırımın bittiği yerden başlar (eskiden 201'den
     // başlıyordu: çakıl kaldırımın ve asfaltın üstüne taşıyor, yol kenarı şevi asfaltın içinden çim olarak çıkıyordu)
-    const ctrl = [[205.6, 60], [216, 60], [233, 57], [248, 42], [258, 31], [262, 30]];
+    // v242: kaldırımın kenarının 10 cm altından (arada çim şerit / çentik kalıyordu)
+    const ctrl = [[204.9, 60], [216, 60], [233, 57], [248, 42], [258, 31], [262, 30]];
     const pts = catmull(ctrl, 2);
     const S = [0];
     let L = 0;
@@ -612,11 +614,24 @@ export function geo() {
     const S = [0];
     let L = 0;
     for (let i = 1; i < pts.length; i++) S.push((L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])));
-    const y0 = (pads.find((q) => q.key === 'benzin_gidis')?.yAt(40.1, -26) ?? 5) - 0.02;
-    const ys = pts.map((_, i) => y0 + (5.02 - y0) * (S[i] / (L || 1)));
+    // v242: yol Neon Petrol'ün zemininden (eskiden yerel koordinat dünya koordinatı gibi verilip ~0,56 m aşağıdan
+    // başlıyordu) pist girişinin asfaltına (cep zemini + 0,095) yumuşakça iner, cebin içinde düz devam eder.
+    // ys + 0,07 = görünen asfalt; asfaltı tek parça olarak world/pist.js çizer (noMesh) — üst üste iki farklı yol
+    // (köy yolu dokusu + pist asfaltı) şerit şerit görünüyordu.
+    const bp = pads.find((q) => q.key === 'benzin_gidis');
+    const gp = pads.find((q) => q.key === 'pist_giris');
+    const yTop = (bp?.yAt(PIST_ROAD[0][0], PIST_ROAD[0][1]) ?? 5.2) + 0.01;
+    const yEnd = (gp?.y0 ?? 5) + 0.095;
+    const xIn = (gp ? gp.cx + gp.x0 : 478) + 1; // cebin batı kenarı (+1 m)
+    let Sin = L;
+    for (let i = 0; i < pts.length; i++) if (pts[i][0] >= xIn) { Sin = S[i]; break; }
+    const ys = pts.map((_, i) => {
+      const k = Math.min(1, S[i] / (Sin || 1));
+      return yTop + (yEnd - yTop) * k * k * (3 - 2 * k) - 0.07;
+    });
     const xs = pts.map((q) => q[0]);
     const zs = pts.map((q) => q[1]);
-    const br = { key: 'pist_yolu', kind: 'sapak', pts, // v241: asfaltı çizilir (pist.js çizmiyordu — Neon Petrol ile pist arasında kumdan geçiliyordu)
+    const br = { key: 'pist_yolu', kind: 'sapak', pts, noMesh: true, // v242: asfaltı world/pist.js çizer (yüksekliği bu yoldan)
        ys, S, L, x0: Math.min(...xs) - 12, x1: Math.max(...xs) + 12, z0: Math.min(...zs) - 12, z1: Math.max(...zs) + 12 };
     hashBranch(br);
     branches.push(br);
@@ -716,7 +731,9 @@ export function carve(x, z, h) {
   if (b && b.d < 30 && !b.bridge) {
     const ty = b.y - 0.25;
     const k = ss(BR_HALF + 1.5, 30, b.d);
-    out = ty + (out - ty) * k;
+    const c = ty + (out - ty) * k;
+    // v242: şehrin altında arazi yükseltilmez (karargah yolunun düzlemesi şehrin asfaltının içinden çim olarak çıkıyordu)
+    out = x < CITY_B.x1 - 0.5 && z > CITY_B.z0 + 0.5 && z < CITY_B.z1 ? Math.min(out, c) : c;
   }
   return pistFlat(x, z, out);
 }

@@ -31,6 +31,7 @@ const LAUNCH = {
   moto: { pop: 1.3, popK: 0.12, keep: 0.8, over: 0.6 },
   horse: { pop: 1.6, popK: 0.1, keep: 0.76, over: 0.66 }, // at aniden durur, sürücü boynun üstünden
   camel: { pop: 1.8, popK: 0.1, keep: 0.74, over: 0.68 },
+  car: { pop: 0.9, popK: 0.04, keep: 0.86, over: 0.32 }, // v242: hızlı giden arabadan atlama (kapıdan yana)
 };
 export function ejectCheck(v, vn, min = EJECT_MIN) {
   const k = riderKind(v);
@@ -426,8 +427,8 @@ export function stepFallenBike(c, dt) {
 // --- v216.3 çok oyunculu: fırlamanın başlangıcı (ağdaki "fj" alanı) ---------------------------------
 // Uçuş ağdan gönderilmez; fırlayan oyuncu başlangıcı bir kez yazar, her cihaz aynı fiziği oynatır.
 // L: { x, y, z: kalça (koltuk), vx, vz: çarpma öncesi hız, yaw: aracın yönü, kind, seed }
-const KIND_CODE = { moto: 'm', bike: 'b', horse: 'h', camel: 'c' };
-const CODE_KIND = { m: 'moto', b: 'bike', h: 'horse', c: 'camel' };
+const KIND_CODE = { moto: 'm', bike: 'b', horse: 'h', camel: 'c', car: 'a' };
+const CODE_KIND = { m: 'moto', b: 'bike', h: 'horse', c: 'camel', a: 'car' };
 const r2 = (v) => Math.round(v * 100) / 100;
 export function encodeFj(L) {
   return [r2(L.x), r2(L.y), r2(L.z), r2(L.vx), r2(L.vz), Math.round(L.yaw * 1000) / 1000, KIND_CODE[L.kind] || 'm', Math.round(L.seed) >>> 0].join(',');
