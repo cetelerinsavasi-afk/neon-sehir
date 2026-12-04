@@ -462,7 +462,7 @@ export function buildRoad(group, { gaps = [] } = {}) {
   // v239 — şehir ↔ otoyol geçişi: şehrin asfaltı otoyolun ilk 18 m'sine yavaşça karışır (eskiden düz bir çizgide
   // doku / renk birden değişiyordu)
   {
-    const s0 = S_EXIT + Math.max(0, CITY_EXIT_X + 0.3 - frameAt(S_EXIT).x);
+    const s0 = sRoad0; // v241: otoyolun başladığı yerden (arada 0,5 m'lik otoyol şeridi görünüyordu)
     const L = 18;
     const g = sweep(s0, s0 + L, [[-hw - 0.2, 0], [-hw / 2, 0], [0, 0], [hw / 2, 0], [hw + 0.2, 0]], { yOff: 0.075, step: 1 });
     const p = g.getAttribute('position');
@@ -474,7 +474,7 @@ export function buildRoad(group, { gaps = [] } = {}) {
       const x = p.getX(i);
       const z = p.getZ(i);
       uvA.setXY(i, x / rep, z / rep);
-      const t = Math.max(0, Math.min(1, (x - CITY_EXIT_X - 0.3) / L));
+      const t = Math.max(0, Math.min(1, (x - CITY_EXIT_X - 1.0) / L));
       const a = 1 - t * t * (3 - 2 * t);
       col.set([1, 1, 1, a], i * 4);
     }

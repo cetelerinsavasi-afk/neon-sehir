@@ -21,7 +21,7 @@ const LEGS = [
 // duraklar (sefer sırası). x,z: yaklaşık konum — güzergâhın en yakın noktasına oturur
 export const STOP_DEFS = [
   ['Otogar · Şehir Girişi', 128, -146],
-  ['Silah Mağazası · Konteyner', 198, 40],
+  ['Silah Mağazası · Konteyner', 198, 54], // v241: kavşaktaki yaya geçidinin üstünden güneye
   ['Liman', 150, 97.5],
   ['Park · Camii', 44, 97.5],
   ['Neon Marina', -58, 97.5],

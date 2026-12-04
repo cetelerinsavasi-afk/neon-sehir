@@ -539,16 +539,18 @@ export function geo() {
   cete.mz = cete.cz;
   pads.push(cete);
   {
-    const ctrl = [[201, 60], [214, 60], [232, 57], [248, 42], [258, 31], [262, 30]];
+    // v241: organik şehrin doğu kaldırımı x 205'e kadar — yol kaldırımın bittiği yerden başlar (eskiden 201'den
+    // başlıyordu: çakıl kaldırımın ve asfaltın üstüne taşıyor, yol kenarı şevi asfaltın içinden çim olarak çıkıyordu)
+    const ctrl = [[205.6, 60], [216, 60], [233, 57], [248, 42], [258, 31], [262, 30]];
     const pts = catmull(ctrl, 2);
     const S = [0];
     let L = 0;
     for (let i = 1; i < pts.length; i++) S.push((L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])));
     // v239: organik şehrin doğu kenarı ~3 m yüksekte — yol şehrin zemininden başlayıp 45 m'de hurdalığa iner
     // (eskiden 0'da başlıyordu → geçitte 3 m'lik basamak, karargahlara geçilemiyordu)
-    const e0 = Math.max(0, cityEdgeH(203.4, 60) - 0.02);
+    const e0 = Math.max(0, cityEdgeH(205.2, 60) - 0.02);
     const sm = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-    const br = { key: 'cete_yol', kind: 'cakil', pts, ys: S.map((s0) => 0.02 + e0 * (1 - sm((s0 - 2) / 45))), S, L, x0: 195, x1: 268, z0: 22, z1: 68 };
+    const br = { key: 'cete_yol', kind: 'cakil', pts, ys: S.map((s0) => 0.02 + e0 * (1 - sm((s0 - 1) / 45))), S, L, x0: 200, x1: 268, z0: 22, z1: 68 };
     hashBranch(br);
     branches.push(br);
   }
@@ -605,7 +607,8 @@ export function geo() {
     pads.unshift(pd);
   });
   {
-    const pts = catmull(PIST_ROAD, 2);
+    // v241: yol kapının altından pistin asfaltına kadar uzar (arada 1 m kum kalıyordu)
+    const pts = catmull([...PIST_ROAD, [486, -208.5]], 2);
     const S = [0];
     let L = 0;
     for (let i = 1; i < pts.length; i++) S.push((L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])));
@@ -613,7 +616,8 @@ export function geo() {
     const ys = pts.map((_, i) => y0 + (5.02 - y0) * (S[i] / (L || 1)));
     const xs = pts.map((q) => q[0]);
     const zs = pts.map((q) => q[1]);
-    const br = { key: 'pist_yolu', kind: 'sapak', noMesh: true, pts, ys, S, L, x0: Math.min(...xs) - 12, x1: Math.max(...xs) + 12, z0: Math.min(...zs) - 12, z1: Math.max(...zs) + 12 };
+    const br = { key: 'pist_yolu', kind: 'sapak', pts, // v241: asfaltı çizilir (pist.js çizmiyordu — Neon Petrol ile pist arasında kumdan geçiliyordu)
+       ys, S, L, x0: Math.min(...xs) - 12, x1: Math.max(...xs) + 12, z0: Math.min(...zs) - 12, z1: Math.max(...zs) + 12 };
     hashBranch(br);
     branches.push(br);
   }

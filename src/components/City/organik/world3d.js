@@ -3,6 +3,7 @@
 // kendi yapıcılarıyla (venues.js, buildings.js, areas.js…) kurulur, sadece yerleri yeni plandan gelir.
 // v2: yol önceliği (araç yola gömülmez), araç girişleri, kapalı sanayi sitesi, gerçek ağaçlar, çim.
 // =============================================================================
+import { parkLinkDist } from './parkLinks.js'; // v241
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Kit, M, floorMat, floorRep, wallMat, rng as kitRng } from '../kit.js';
@@ -1533,6 +1534,7 @@ function scatterTrees(group, solids, lots) {
     const t = makeTree(kind, R, s);
     t.g.position.set(x, groundAt(x, z) - 0.05, z);
     t.g.rotation.y = R() * PI * 2;
+    if (GAME && parkLinkDist(x, z) < 3.2) return; // v241: parka giden yürüyüş yolunun üstü / kenarı boş (rastgele sıra aynı kalır)
     group.add(t.g);
     solids.push({ x, z, hw: Math.max(0.45, t.r), hd: Math.max(0.45, t.r), yaw: 0, ell: true, tree: true });
   };

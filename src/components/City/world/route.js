@@ -10,16 +10,17 @@ import { cityEdgeH } from '../organik/edge.js'; // v239
 export { shoreX, coastH };
 
 // v239: organik şehirde otoyol ağzı (doğu kenarı) şehrin platosunda, ~10,6 m yükseklikte — otoyol oradan düz
-// çıkar, gişeden sonra eskisi gibi (550'de 11 m) devam eder
+// çıkar, gişeden sonra iner. v241: 400'den sonrası v238'deki gibi (Neon Petrol ve pist eski yüksekliğinde — v239'da
+// otoyol 400–470 arasında da 10,6 m'de kalınca Neon Petrol pistten 5,7 m yüksekte kalmıştı, pist yolu dik yokuştu)
 export const CTRL = [
   [150, -140, 10.6],
   [200, -140, 10.6],
   [245, -140, 10.6, 'gise'],
-  [280, -140, 10.6],
-  [315, -143, 10.6],
-  [352, -162, 10.6],
-  [400, -200, 10.6],
-  [470, -260, 10.8],
+  [280, -140, 9.9],
+  [315, -143, 8.0],
+  [352, -162, 5.4],
+  [400, -200, 3],
+  [470, -260, 7],
   [550, -300, 11],
   [630, -360, 9],
   [690, -440, 6, 'gol'],

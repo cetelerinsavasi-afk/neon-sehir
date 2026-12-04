@@ -18,6 +18,7 @@ import { VENUE_SKINS } from './venueSkins.js'; // v239: prototipin yeni dış ce
 import { buildWorld, surfaceAt, groundAt, ALL_LOTS } from './world3d.js';
 import { BOUNDS } from './plan.js';
 import { RD, nearRoads } from './terrain.js';
+import { PARK_LINKS, PARK_LINK_HALF } from './parkLinks.js'; // v241: şehirden parka yürüyüş yolları
 
 // v239 — parselin döşemesi (parsel zemini + 0,14): yokuşta parselin ön kenarı kaldırımdan yüksekte kalıyordu,
 // zemin ızgarası (2 m) kenarı yumuşattığı için dükkân önlerinde ayak gömülüyordu. Döşemesi düz olmayan / kendi
@@ -247,5 +248,85 @@ export function buildOrganicCity() {
     edge.solid(X1 + 0.3, (z + z2) / 2, 0.3, (z2 - z) / 2);
   }
 
+  kits.push(buildParkLinks());
+
   return { kits, lots, organic: true, allLots: ALL_LOTS, laneCands };
+}
+
+// v241 — şehirden Neon Kent Ormanı'na yürüyüş yolları: parktaki stabilize toprak yolla aynı görünüm (kenar şeridi +
+// yol), zemine 1 m aralıkla oturur; yol boyunca bank (oturulur), lamba, çöp kutusu
+function buildParkLinks() {
+  const kit = new Kit('park_yollari');
+  const pathMat = new THREE.MeshStandardMaterial({ color: '#c9b38a', roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const edgeMat = new THREE.MeshStandardMaterial({ color: '#9a8a6a', roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const dense = (pl0) => {
+    const pl = [];
+    for (let i = 0; i < pl0.length - 1; i++) {
+      const [ax, az] = pl0[i];
+      const [bx, bz] = pl0[i + 1];
+      const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az)));
+      for (let k = 0; k < n; k++) pl.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+    }
+    pl.push(pl0.at(-1));
+    return pl;
+  };
+  const ribbon = (pl, half, mat, yo) => {
+    const NC = 5;
+    const pos = [];
+    const idx = [];
+    pl.forEach((p, i) => {
+      const a = pl[Math.max(0, i - 1)];
+      const c = pl[Math.min(pl.length - 1, i + 1)];
+      let tx = c[0] - a[0];
+      let tz = c[1] - a[1];
+      const l = Math.hypot(tx, tz) || 1;
+      tx /= l;
+      tz /= l;
+      for (let k = 0; k < NC; k++) {
+        const o = -half + (2 * half * k) / (NC - 1);
+        const x = p[0] - tz * o;
+        const z = p[1] + tx * o;
+        pos.push(x, surfaceAt(x, z) + yo, z);
+      }
+      if (i) {
+        const b = (i - 1) * NC;
+        for (let k = 0; k < NC - 1; k++) idx.push(b + k, b + k + NC, b + k + 1, b + k + 1, b + k + NC, b + k + 1 + NC);
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    if (g.attributes.normal.getY(0) < 0) {
+      const ix = g.index.array;
+      for (let i = 0; i < ix.length; i += 3) [ix[i + 1], ix[i + 2]] = [ix[i + 2], ix[i + 1]];
+      g.computeVertexNormals();
+    }
+    const m = new THREE.Mesh(g, mat);
+    m.receiveShadow = true;
+    m.name = 'park_yolu';
+    kit.group.add(m);
+  };
+  PARK_LINKS.forEach((L) => {
+    const pl = dense(L.pts);
+    ribbon(pl, PARK_LINK_HALF + 0.35, edgeMat, 0.05);
+    ribbon(pl, PARK_LINK_HALF, pathMat, 0.07);
+    // yol boyunca (uçlardan uzak) sırayla bank / lamba / çöp kutusu — yolun iki yanına
+    for (let i = 7, n = 0; i < pl.length - 5; i += 12, n++) {
+      const [x, z] = pl[i];
+      const [nx, nz] = pl[i + 1];
+      const yaw = Math.atan2(nx - x, nz - z);
+      const side = n % 2 ? 1 : -1;
+      const bx = x + Math.cos(yaw) * 2.5 * side;
+      const bz = z - Math.sin(yaw) * 2.5 * side;
+      if (bz < BOUNDS.z0 + 1) continue;
+      const k = n % 3;
+      if (k === 0) {
+        const o = kit.item('parkbench', bx, bz, 0, 0, { y: surfaceAt(bx, bz) });
+        if (o) o.rotation.y = yaw + (side > 0 ? -PI / 2 : PI / 2);
+      } else if (k === 1) kit.item('streetlamp', bx, bz, 0, 0, { y: surfaceAt(bx, bz) });
+      else kit.item('copkutusu', bx, bz, 0, 0, { y: surfaceAt(bx, bz) });
+    }
+  });
+  return kit;
 }

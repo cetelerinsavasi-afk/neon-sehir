@@ -9,7 +9,9 @@ import { Kit, M, glowMat } from '../kit.js';
 import { OUTER, BIKE_SHOP } from '../cityLayout.js';
 // v239: organik şehirde parka açılan yerler (şantiye ve benzinlik parselleri kuzey kenara dayanıyor → o
 // kapılar boş çim şeride kaydırıldı: banka caddesinin ucu, çarşı arkası, benzinliğin iki yanı)
-const PARK_GATES = [-60, 20, 134, 195];
+// v241: şehirdeki yürüyüş yollarının (organik/parkLinks.js) parka değdiği yerler: banka caddesinin ucu, ana kapı
+// (park kenarı yolu), şantiye ile benzinlik arası, benzinliğin doğusu
+const PARK_GATES = [-60, 20, 133, 198];
 import { buildVehicle } from '../vehicles.js'; // v177: bisikletçinin sergi bisikletleri
 import { shoreX } from '../coastShape.js';
 import { terrainH } from './route.js';
@@ -101,8 +103,10 @@ function flat(x, z, h) {
   let out = h * (1 - 0.55 * k);
   // v239: şehrin kenarında organik şehrin zemini (kuzey kenarı 7–11 m'lik plato) — eskiden 0'a çekiliyordu →
   // şehirle park arasında uçurum vardı, parka geçilemiyordu. 45 m'de yumuşak yokuşla parkın zeminine iner.
-  const e = ss(OUTER.z0 - 1, OUTER.z0 - 45, z);
-  const edge = cityEdgeH(Math.max(CITY_X0, Math.min(CITY_X1, x)), OUTER.z0 + 0.6) - 0.3;
+  // v241: şehrin zemin kareleri kenardan 3 m dışarı taşar — o şeritte park zemini şehrinkini birebir izler (eskiden
+  // kenarın 30 cm altında kalıyordu: karelerin ucunda basamak, zemin uyumsuz görünüyordu), sonra yokuşla iner
+  const e = ss(OUTER.z0 - 3, OUTER.z0 - 45, z);
+  const edge = cityEdgeH(Math.max(CITY_X0, Math.min(CITY_X1, x)), Math.max(z, OUTER.z0 - 3)) - 0.1;
   out = out * (1 - k * (1 - e)) + edge * k * (1 - e);
   return out;
 }
