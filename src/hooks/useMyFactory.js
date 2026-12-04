@@ -1,53 +1,74 @@
-import { useEffect, useState } from 'react';
-import { collection, doc, getCountFromServer, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { collection, doc, getCountFromServer, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
+import { sharedSubscribe, sharedSnap } from '../lib/sharedLive';
 
 /**
- * useMyFactory — giriş yapan oyuncunun KENDİ fabrikasını (varsa) ve
- * içindeki makineleri canlı dinler. Her oyuncunun en fazla 1 fabrikası
- * olabildiği için doküman ID'si doğrudan uid.
+ * useMyFactory — giriş yapan oyuncunun KENDİ fabrikası (doküman ID = uid).
+ * v238 HIZ + MALİYET:
+ *   • Fabrika belgesi uid başına TEK paylaşılan dinleyiciden (lib/sharedLive) + iyimser katman
+ *     (anahtar `factory/UID`): makine al / çalıştır basınca ekran hemen değişir.
+ *   • Son bilinen fabrika bellekte tutulur → ekran tekrar açılınca "Fabrikanı kur" kartı 2–3 sn
+ *     görünüp sonra "Fabrikam"a dönmez (ilk açılışta yükleniyor gösterilir, kur kartı DEĞİL).
+ *   • Eskiden tüm makineler (fabrika başına ~200 belge) canlı dinleniyordu → her açılışta ~200 okuma
+ *     ve her makine değişikliğinde yeniden. Artık kripto makinesi SAYISI tek sayım sorgusuyla
+ *     (getCountFromServer, ~1 okuma) alınır, bellekte tutulur; makine alınınca yerelde +1.
+ *     "Bugün çalıştı mı" bilgisi zaten fabrika belgesinde: minTrig (kripto) ve dm.trig (elmas).
  */
+const lastFactory = new Map(); // uid → son bilinen fabrika (null = yok)
+const minCount = new Map(); // uid → kripto makinesi sayısı
+const openFactory = (uid) => (onData, onErr) =>
+  onSnapshot(
+    doc(db, 'factories', uid),
+    (snap) => {
+      const f = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+      lastFactory.set(uid, f);
+      onData(f || { __none: true });
+    },
+    (err) => {
+      console.error('useMyFactory (factory) dinleme hatası:', err);
+      onErr(err);
+    }
+  );
+export function bumpMiningCount(uid, d = 1) {
+  if (minCount.has(uid)) minCount.set(uid, Math.max(0, minCount.get(uid) + d));
+}
 export function useMyFactory() {
   const { user } = useAuth();
-  const [factory, setFactory] = useState(null);
-  const [machines, setMachines] = useState([]);
-  const [loading, setLoading] = useState(true);
-
+  const uid = user?.uid || null;
+  const key = uid ? `factory/${uid}` : null;
+  const sub = useCallback((fn) => (key ? sharedSubscribe(key, openFactory(uid), null, fn) : () => {}), [key, uid]);
+  const get = useCallback(() => (key ? sharedSnap(key, openFactory(uid), null) : NO_FACTORY), [key, uid]);
+  const snap = useSyncExternalStore(sub, get, get);
+  const live = snap.data && !snap.data.__none ? snap.data : null;
+  const known = !snap.loading || (uid && lastFactory.has(uid));
+  const factory = !snap.loading ? live : uid ? lastFactory.get(uid) || null : null;
+  const [mc, setMc] = useState(() => (uid && minCount.has(uid) ? minCount.get(uid) : null));
+  const hasFactory = Boolean(factory);
   useEffect(() => {
-    if (!user) {
-      setFactory(null);
-      setMachines([]);
-      setLoading(false);
-      return;
+    if (!uid || !hasFactory) return undefined;
+    if (minCount.has(uid)) {
+      setMc(minCount.get(uid));
+      return undefined;
     }
-    setLoading(true);
-    const unsubFactory = onSnapshot(
-      doc(db, 'factories', user.uid),
-      (snap) => {
-        setFactory(snap.exists() ? { id: snap.id, ...snap.data() } : null);
-        setLoading(false);
-      },
-      (err) => {
-        console.error('useMyFactory (factory) dinleme hatası:', err);
-        setLoading(false);
-      }
-    );
-    const unsubMachines = onSnapshot(
-      query(collection(db, 'factories', user.uid, 'machines'), orderBy('purchasedAt', 'asc')),
-      (snap) => {
-        setMachines(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      },
-      (err) => console.error('useMyFactory (machines) dinleme hatası:', err)
-    );
+    let alive = true;
+    getCountFromServer(query(collection(db, 'factories', uid, 'machines'), where('type', '==', 'mining')))
+      .then((r) => {
+        const n = Number(r.data().count || 0);
+        minCount.set(uid, n);
+        if (alive) setMc(n);
+      })
+      .catch(() => {});
     return () => {
-      unsubFactory();
-      unsubMachines();
+      alive = false;
     };
-  }, [user]);
-
-  return { factory, machines, loading };
+  }, [uid, hasFactory]);
+  // makine alınınca (bumpMiningCount) yeniden çizim
+  const cur = uid && minCount.has(uid) ? minCount.get(uid) : mc;
+  return { factory, loading: !known, miningCount: cur, machines: [] };
 }
+const NO_FACTORY = { data: null, loading: false };
 
 // =============================================================================
 // v204 MALİYET — ana sayfa "⚙️ Makineleri çalıştır" hatırlatması için hafif yol.

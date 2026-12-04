@@ -87,9 +87,15 @@ function VIe(e, t = 1.5) {
   }
   return (n.push(e.at(-1)), n);
 }
+// v238 — YÜRÜME YÜZEYİ: cep zemininden (tL) yüksek çizilen yol / asfalt şeritleri pede kaydedilir
+// (roadsideGeo › pd.yAt) → yürürken ayak asfalta gömülmez. { k:'line', pts, hw, y } | { k:'rect', x0,x1,z0,z1, y }
+function walkReg(e, w) {
+  if (e && e.__walk) e.__walk.push(w);
+}
 function XI(e, t, n, { y: r = 0.095, center: i = !0, edge: a = !0 } = {}) {
   let o = VIe(t),
     [s, c] = BIe(o, n);
+  walkReg(e, { k: 'line', pts: o, hw: n, y: r });
   e.mesh(JI(s, c, r, LN(`asfalt`)), rL(), 0, 0, 0, 0, { cast: !1 });
   let l = YI(J(`#f2f2f2`, 0.6), 4);
   if (a)
@@ -189,6 +195,7 @@ function $I(e, t, n, r, i, a, { h: o = 1.1, y: s = 1.45, color: c = `#ffffff`, b
   );
 }
 export function buildPistPad(e, t, n) {
+  e.__walk = t.walkSurf = []; // v238
   let r = t.cx,
     i = t.cz,
     a = ([e, t]) => [e - r, t - i],
@@ -263,6 +270,14 @@ export function buildPistPad(e, t, n) {
       n = [];
     for (let e = 0; e <= s; e++) (t.push(o(e, -7)), n.push(o(e, 7)));
     e.mesh(JI(t, n, 0.1, LN(`asfalt`)), rL(), 0, 0, 0, 0, { cast: !1 });
+    {
+      // v238: pistin kendisi (asfalt 0,10 + kerb 0,13) ve kenardaki kaçış alanı (0,07) yürüme yüzeyi
+      const cl = [];
+      for (let k = 0; k <= s; k++) cl.push(o(k, 0));
+      walkReg(e, { k: 'line', pts: cl, hw: 6.8, y: 0.1 });
+      walkReg(e, { k: 'line', pts: cl, hw: 8.4, y: 0.09 });
+      walkReg(e, { k: 'line', pts: cl, hw: 16.5, y: 0.07 });
+    }
     let r = YI(J(`#f4f4f4`, 0.6), 4);
     for (let t of [-1, 1]) {
       let n = [],
@@ -645,6 +660,7 @@ export function buildPistPad(e, t, n) {
   return (e.label(`🏁 NEON ŞEHİR PİSTİ`, ...a([680, -90]).flatMap((e, t) => (t === 0 ? [e, 10] : [e])), `map`), []);
 }
 export function buildPistGirisPad(e, t, n) {
+  e.__walk = t.walkSurf = []; // v238
   let r = t.cx,
     i = t.cz,
     a = ([e, t]) => [e - r, t - i],
@@ -680,6 +696,7 @@ export function buildPistGirisPad(e, t, n) {
         d = u.attributes.uv;
       for (let e = 0; e < d.count; e++) d.setXY(e, d.getX(e) * (c.w / l), d.getY(e) * (c.d / l));
       e.mesh(u, s, c.x, tL + a, c.z, 0, { cast: !1, rx: -eL / 2 });
+      walkReg(e, { k: 'rect', x0: c.x - Math.abs(c.w) / 2, x1: c.x + Math.abs(c.w) / 2, z0: c.z - Math.abs(c.d) / 2, z1: c.z + Math.abs(c.d) / 2, y: tL + a });
     },
     l = [jk.x, -207];
   (XI(e, [...Sk, [488, -208.4], [496, -208.3]].map(a), 3.6, { center: !0 }),
@@ -702,6 +719,7 @@ export function buildPistGirisPad(e, t, n) {
     let [x, z] = a([jk.x - 3.9, -207.4]),
       m = e.mesh(g, YI(IN(`asfalt`), 8), x, tL + 0.09, z, 0, { cast: !1, rx: -eL / 2 });
     m.renderOrder = 2;
+    walkReg(e, { k: 'rect', x0: x - 8.3, x1: x + 8.3, z0: z - 5, z1: z + 5, y: tL + 0.09 }); // v238: kapı görevlisinin asfaltı
   }
   let u = YI(J(`#f4f4f4`, 0.6), 4),
     d = [1, 2, 3, 4, 5, 6, 7, 10, 2, 5],
@@ -1004,6 +1022,7 @@ function pistClinic(e, t, r, wx, wz) {
   CLINIC = { x: wx, z: wz, W, D, roof: RF2, mat: wh, ins: !1 };
 }
 function taper(e, P, w0, w1, y, ox, oz) {
+  walkReg(e, { k: 'line', pts: VIe(P, 1), hw: Math.max(w0, w1), y }); // v238
   const o = VIe(P, 1),
     n = o.length,
     L = [],

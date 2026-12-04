@@ -3,7 +3,7 @@ import { usePlayer } from '../../hooks/usePlayer';
 import { useDailyActions } from '../../hooks/useDailyActions';
 import { currentPrayerWindow } from '../../hooks/useMosqueAttendance';
 import { WINDOW_HOURS } from '../MosqueScreen/MosqueScreen';
-import { prayAtMosque, bribePolice, buyFromVendor } from '../../services/gameActions';
+import { fastPray, fastBribe, fastVendorDonate } from '../../lib/fastActions'; // v238: anında düşer, sunucu sırayla işler
 import { regionEmojis, regionLabels } from '../../data/regions';
 import { msUntilIstanbulMidnight, msUntilNextPrayerWindow, formatCountdown } from '../../lib/istanbulTime';
 import GuestOverlay from '../GuestOverlay/GuestOverlay';
@@ -50,17 +50,16 @@ export default function SuspicionTab() {
 
   const win = currentPrayerWindow();
 
-  const runAction = async (key, fn) => {
-    setBusyKey(key);
+  // v238: şüphe / altın / hak basınca HEMEN değişir (iyimser katman), kart anında "kullanıldı"ya geçer;
+  // sunucu çağrısı oyuncunun işlem sırasına girer (ardından gelen riskli satıştan ÖNCE işlenir).
+  // Hata olursa değişiklik geri alınır ve mesaj gösterilir. busyKey artık kullanılmıyor (bekleme yok).
+  void busyKey;
+  void setBusyKey;
+  const runAction = (key, fn) => {
     setErrorMsg(null);
-    try {
-      await fn();
-    } catch (err) {
-      setErrorMsg(err.message || 'İşlem başarısız.');
-    } finally {
-      setBusyKey(null);
-    }
+    fn().catch((err) => setErrorMsg(err?.message || 'İşlem başarısız.'));
   };
+  const uid = player?.id;
 
   const nextWindowHour = WINDOW_HOURS[(win % 5) + 1]?.split('-')[0] || '';
 
@@ -76,7 +75,7 @@ export default function SuspicionTab() {
       available: !actions.prayedWindows?.[win] || taskPass.pray,
       unavailableNote: `Sıradaki vakit ${nextWindowHour ? `(${nextWindowHour})` : ''}`,
       msRemaining: msUntilNextPrayerWindow(win),
-      onAction: () => runAction('camii', prayAtMosque),
+      onAction: () => uid && runAction('camii', () => fastPray(uid, win)),
     },
     {
       key: 'karakol',
@@ -89,7 +88,7 @@ export default function SuspicionTab() {
       available: !actions.bribed || taskPass.rusvet,
       unavailableNote: 'Bugün zaten rüşvet verdin',
       msRemaining: msUntilIstanbulMidnight(),
-      onAction: () => runAction('karakol', bribePolice),
+      onAction: () => uid && runAction('karakol', () => fastBribe(uid, BRIBE_COST)),
     },
     ...DONATE_VENDOR_IDS.map((vendorId) => {
       const alreadyBought = Boolean(actions.vendorPurchases?.[vendorId]) && !taskPass.bagis; // v168.1
@@ -106,7 +105,7 @@ export default function SuspicionTab() {
         available: !alreadyBought && !blockedByHeist,
         unavailableNote: blockedByHeist ? 'Bugün buradan haraç kestin' : 'Bugün zaten bağış yaptın',
         msRemaining: msUntilIstanbulMidnight(),
-        onAction: () => runAction(vendorId, () => buyFromVendor(vendorId)),
+        onAction: () => uid && runAction(vendorId, () => fastVendorDonate(uid, vendorId, VENDOR_COST)),
       };
     }),
   ];

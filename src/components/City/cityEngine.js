@@ -2083,6 +2083,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     addMapLabels(got.labels);
     addRegionProxy(items);
     extras?.roofsDirty?.();
+    probeDirty(); // v238: yeni bölge → yüzey haritası yeniden (ayak zemini / jetpack)
     gmapDirty = true;
     if (lightsReady) updateLights(true);
     regionQ.lastAt = performance.now();
@@ -3017,11 +3018,37 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     return d > WADE ? gy + d - WADE : gy;
   }
   // ayakta duran / yüzen kişinin yüksekliği (derin suda yüzer)
+  // v238 — AYAK ZEMİNİ: zemin fonksiyonları (kaldırım / cep / oda) düz bir yükseklik verir; üstüne çizilen ince
+  // katmanlar (yol şeridi, asfalt yaması, halı, revak, basamak, bordür…) ayrı ayrı kaydedilmezse ayak içine gömülür.
+  // Yürüyen oyuncunun ayağı, görünen yüzeylerin yükseklik haritasında (surfProbe; 0,5 m hücre) zeminin en çok
+  // 20 cm üstündeki yüzeye basar. Harita yoksa o kare düz zemin kullanılır, harita boşta (kare dışında) kurulur.
+  let feetProbeOn = false;
+  let feetQ = null;
+  function feetLift(x, z, gy) {
+    if (!feetProbeOn) return gy;
+    if (!surfReady(x, z)) {
+      if (!feetQ) {
+        const qx = x;
+        const qz = z;
+        feetQ = (typeof requestIdleCallback === 'function' ? requestIdleCallback : (f) => setTimeout(f, 60))(() => {
+          try {
+            surfProbe(qx, qz, 1e4, -1e4, false, true);
+          } catch {
+            /* yükseklik haritası kurulamadı: düz zemin */
+          }
+          setTimeout(() => (feetQ = null), 350);
+        });
+      }
+      return gy;
+    }
+    const s = surfProbe(x, z, gy + 0.2, gy + 0.012);
+    return s != null && s > gy ? s : gy;
+  }
   function standY(x, z, hint = -1, curY = null) {
     const gy = groundY(x, z, hint, curY);
     const lv = W.waterLevel(x, z, gy, W.modeAt(x, z));
     if (lv !== null && gy < lv - 1.05) return lv - 1.18 + Math.sin(performance.now() / 420) * 0.04;
-    return gy;
+    return feetLift(x, z, gy);
   }
   const isSwimming = (x, z) => {
     const gy = groundY(x, z);
@@ -5708,6 +5735,10 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   // Yöntem: 32 m'lik bölge başına 0,5 m'lik YÜKSEKLİK HARİTASI — bölgeye giren parçaların üçgenleri bir kez taranır
   // (ilk yoklamada, ~bir ışın atışı kadar iş), sonra her yoklama O(1). En çok 48 bölge bellekte (≈0,8 MB).
   let probeIdx = null;
+  function probeDirty() {
+    probeIdx = null;
+    probeGrids.clear();
+  }
   const IDENT = new THREE.Matrix4();
   const PR = 32; // bölge (m)
   const PC = 0.5; // hücre (m)
@@ -5716,7 +5747,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   const probeBox = new THREE.Box3();
   function buildProbeIdx() {
     probeIdx = new Map();
-    const roots = [...city.kits.filter((k) => !k.__cut).map((k) => k.group), scene.getObjectByName('merged'), W.mergedOuter, ...W.venues.map((v) => v.root), ...(W.rs?.kits || []).map((k) => k.group), ...(W.town?.kits || []).map((k) => k.group)].filter(Boolean);
+    const roots = [...city.kits.filter((k) => !k.__cut).map((k) => k.group), scene.getObjectByName('merged'), W.mergedOuter, ...W.venues.map((v) => v.root), ...(W.rs?.kits || []).map((k) => k.group), ...(W.town?.kits || []).map((k) => k.group), ...streamRoots].filter(Boolean); // v238: + sonradan kurulan bölgelerin birleşik grupları
     const seen = new Set();
     roots.forEach((r) => r.traverse((o) => {
       if (!o.isMesh || seen.has(o) || o.isInstancedMesh || o.isSkinnedMesh) return;
@@ -5837,6 +5868,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     if (y > yFrom) return raw ? y : null; // raw: kule / anten hücresi → duvar sayılsın diye gerçek tepe
     return y;
   }
+  feetProbeOn = true; // v238: ayak zemini yoklaması hazır (bkz. feetLift)
   // v228 — (x, z)'deki engelin üst yüksekliği (m). 0: engel yok · Infinity: boyu bilinmeyen (duvar, bina, sınır).
   // Uçan kaykay / jetpack alçak engellerin üstünden geçsin diye (yürüyüşte kullanılmaz).
   const hCell = (x, z) => {
@@ -9373,7 +9405,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     dbgFreeCam: (...a) => {
       if (import.meta.env?.DEV) dbgFC = a.length ? a : null;
     },
-    dbgSelf: () => (import.meta.env?.DEV ? { self, me, extras, obstTop, surfProbe, groundY } : null),
+    dbgSelf: () => (import.meta.env?.DEV ? { self, me, extras, obstTop, surfProbe, groundY, standY } : null),
     dbgCam(yaw) {
       if (import.meta.env?.DEV) self.camYaw = yaw;
     },

@@ -2,6 +2,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
+import { overlayView, overlayBase, onOverlay } from '../lib/optimistic';
 
 /**
  * usePlayer — users/{uid} dokümanını canlı dinler.
@@ -23,8 +24,14 @@ const LOADING = { player: null, loading: true };
 function storeFor(uid) {
   let st = stores.get(uid);
   if (!st) {
-    st = { snap: LOADING, subs: new Set(), unsub: null, closeTimer: null };
+    st = { snap: LOADING, base: null, subs: new Set(), unsub: null, closeTimer: null };
     stores.set(uid, st);
+    // v238: iyimser katman (lib/optimistic) değişince görüntü yeniden hesaplanır
+    st.offOverlay = onOverlay(`users/${uid}`, () => {
+      if (!st.base) return;
+      st.snap = { ...st.snap, player: overlayView(`users/${uid}`, st.base) };
+      emit(st);
+    });
   }
   return st;
 }
@@ -36,7 +43,10 @@ function open(uid, st) {
   st.unsub = onSnapshot(
     doc(db, 'users', uid),
     (snap) => {
-      st.snap = { player: snap.exists() ? { id: snap.id, ...snap.data() } : null, loading: false };
+      const base = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+      st.base = base;
+      if (base) overlayBase(`users/${uid}`, base);
+      st.snap = { player: base ? overlayView(`users/${uid}`, base) : null, loading: false };
       emit(st);
     },
     (err) => {
@@ -62,6 +72,7 @@ function subscribe(uid, fn) {
         if (st.subs.size) return;
         st.unsub?.();
         st.unsub = null;
+        st.offOverlay?.();
         stores.delete(uid);
       }, 5000);
     }

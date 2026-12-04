@@ -9,7 +9,8 @@
 import { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePlayer } from '../../hooks/usePlayer';
-import { useMyFactory } from '../../hooks/useMyFactory';
+import { useMyFactory, bumpMiningCount } from '../../hooks/useMyFactory';
+import { optimistic } from '../../lib/optimistic';
 import { useOpenFactories } from '../../hooks/useOpenFactories';
 import { useInvestmentPrices } from '../../hooks/useInvestmentPrices';
 import { useBelediyeRates } from '../../hooks/useBelediyeRates';
@@ -87,7 +88,7 @@ function CreateCard({ gold }) {
   );
 }
 
-function OwnerView({ factory, machines, gold }) {
+function OwnerView({ factory, miningCount, gold, uid }) {
   const prices = useInvestmentPrices().prices;
   const rates = useBelediyeRates();
   const [busy, setBusy] = useState(null);
@@ -96,10 +97,13 @@ function OwnerView({ factory, machines, gold }) {
   const [logo, setLogo] = useState(false);
   const [sponsor, setSponsor] = useState(false);
   const [report, setReport] = useState(false);
-  const mining = machines.filter((m) => m.type === 'mining');
+  // v238: makine listesi yerine sayı (useMyFactory) · "bugün çalıştı" fabrika belgesinden (minTrig / dm.trig)
+  const mining = { length: Math.max(0, Number(miningCount) || 0) };
   const dm = Math.max(0, Math.floor(Number(factory.dm?.n) || 0));
   const day = today();
-  const ranToday = (mining.length === 0 || mining.every((m) => m.miningTriggeredDateKey === day)) && (dm === 0 || factory.dm?.trig === day);
+  const ranToday = (mining.length === 0 || factory.minTrig === day) && (dm === 0 || factory.dm?.trig === day);
+  const FK = `factory/${uid}`;
+  const UK = `users/${uid}`;
   const minPrice = withMachineTax(miningPriceOf(mining.length, prices.cryptoPrice), 'mining', rates);
   const dmPrice = withMachineTax(diamondMachinePriceOf(dm, prices.diamondPrice), 'elmas', rates);
   const minTaxV = machineTax(miningPriceOf(mining.length, prices.cryptoPrice), 'mining', rates);
@@ -118,6 +122,24 @@ function OwnerView({ factory, machines, gold }) {
       setBusy(null);
     }
   };
+  // v238: anında yanıt — altın düşer / makine sayısı artar / "çalışıyor" hemen görünür, sunucu sırayla işler.
+  // Hata olursa geri alınır. Art arda makine alınabilir (her basış sıraya girer).
+  const fast = (patches, call, okMsg, after) => {
+    setMsg(okMsg);
+    after?.(+1);
+    optimistic(patches, call).catch((e) => {
+      after?.(-1);
+      setMsg(errText(e));
+    });
+  };
+  const buyMin = () =>
+    fast([{ key: UK, add: { gold: -minPrice } }], () => buyFactoryMachine('mining', minPrice), '⛏️ Kripto makinesi alındı.', (d) => {
+      bumpMiningCount(uid, d);
+      setTick((t) => t + 1); // yeniden çizim (sayı bellekte)
+    });
+  const buyDm = () => fast([{ key: UK, add: { gold: -dmPrice } }, { key: FK, add: { 'dm.n': 1 } }], () => buyFactoryMachine('elmas', dmPrice), '💎 Elmas makinesi alındı.');
+  const runAll = () =>
+    fast([{ key: FK, set: { ...(mining.length ? { minTrig: day } : {}), ...(dm ? { 'dm.trig': day } : {}) } }], () => runFactoryMachines(), "⚙️ Makineler çalışıyor. Üretim 00:00'da bankada.");
   if (logo) return <FactoryLogoDesigner factory={factory} onClose={() => setLogo(false)} />;
   return (
     <div>
@@ -142,7 +164,7 @@ function OwnerView({ factory, machines, gold }) {
           <div className="em">⛏️</div>
           <div className="n">{mining.length}</div>
           <div className="lb">Kripto</div>
-          <button className="factory-btn primary small" disabled={busy || gold < minPrice} onClick={() => run('min', async () => { await buyFactoryMachine('mining', minPrice); return '⛏️ Kripto makinesi alındı.'; })}>
+          <button className="factory-btn primary small" disabled={gold < minPrice || miningCount == null} onClick={buyMin}>
             + {fmt(minPrice)}
           </button>
           <div className="fx-tax">vergi dahil · vergi {fmt(minTaxV)}</div>
@@ -151,13 +173,13 @@ function OwnerView({ factory, machines, gold }) {
           <div className="em">💎</div>
           <div className="n">{dm}</div>
           <div className="lb">Elmas</div>
-          <button className="factory-btn primary small" disabled={busy || gold < dmPrice} onClick={() => run('dm', async () => { await buyFactoryMachine('elmas', dmPrice); return '💎 Elmas makinesi alındı.'; })}>
+          <button className="factory-btn primary small" disabled={gold < dmPrice} onClick={buyDm}>
             + {fmt(dmPrice)}
           </button>
           <div className="fx-tax">vergi dahil · vergi {fmt(dmTaxV)}</div>
         </div>
       </div>
-      <button className="factory-btn primary" style={{ width: '100%', marginTop: 12 }} disabled={busy || ranToday} onClick={() => run('run', async () => { await runFactoryMachines(); return '⚙️ Makineler çalışıyor. Üretim 00:00\'da bankada.'; })}>
+      <button className="factory-btn primary" style={{ width: '100%', marginTop: 12 }} disabled={ranToday} onClick={runAll}>
         {ranToday ? '✅ Makineler bugün çalışıyor' : '⚙️ Makineleri çalıştır'}
       </button>
       <div className="fx-rep">
@@ -219,7 +241,7 @@ function FactoriesList() {
 export default function FactoryScreen() {
   const { user } = useAuth();
   const { player } = usePlayer();
-  const { factory, machines } = useMyFactory();
+  const { factory, miningCount, loading } = useMyFactory();
   const [tab, setTab] = useState('mine');
   if (!user) return <SignInPrompt message="Fabrikaya girmek için giriş yapmalısın." />;
   if (!player) return null;
@@ -230,7 +252,16 @@ export default function FactoryScreen() {
         <button className={`factory-nav-btn${tab === 'mine' ? ' primary' : ''}`} onClick={() => setTab('mine')}>Fabrikam</button>
         <button className={`factory-nav-btn${tab === 'list' ? ' primary' : ''}`} onClick={() => setTab('list')}>Fabrikalar</button>
       </div>
-      {tab === 'list' ? <FactoriesList /> : factory ? <OwnerView factory={factory} machines={machines} gold={gold} /> : <CreateCard gold={gold} />}
+      {tab === 'list' ? (
+        <FactoriesList />
+      ) : factory ? (
+        <OwnerView factory={factory} miningCount={miningCount} gold={gold} uid={user.uid} />
+      ) : loading ? (
+        // v238: fabrika belgesi gelmeden "Fabrikanı kur" gösterilmez (eskiden 2–3 sn kur kartı görünüyordu)
+        <p className="factory-hint">Fabrikan yükleniyor…</p>
+      ) : (
+        <CreateCard gold={gold} />
+      )}
     </div>
   );
 }

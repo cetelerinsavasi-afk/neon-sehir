@@ -541,6 +541,43 @@ export function buildBelediyeVenue(lot) {
   P.high.sign('belediye', 'NEON ŞEHİR BELEDİYESİ', 0.6, 0, 7.9, pz + 2.3, 0, { color: '#3a2f1d', bg: '#e9dfc8', font: '800 100px Georgia, serif', light: false });
   P.base.item('bayrak', -7.5, FZ + 3.2, 0, 0);
   P.base.item('bayrak', 8.6, FZ + 3.2, 0, 0);
+  // v238 — MEYDAN: parselin tamamı düz gri kaldırımdı. Basamaklardan kaldırıma beyaz mermer tören yolu
+  // (altın şeritli, ortada amblem halkası), iki yanda kırmızı-beyaz çiçekli taş saksılar, parsel kenarında
+  // koyu taş bordür. Hepsi zeminle aynı hizada (en çok 1 cm) → yürüme / araç zemini değişmez; saksılar engel.
+  {
+    const zs = pz + (w - bw > 4 ? 4.1 : 3.5); // basamakların bittiği yer
+    const ze = d / 2 - 0.15;
+    if (ze - zs > 1.2) {
+      const zm = (zs + ze) / 2;
+      const walk = P.base.floor('mermer_beyaz', 6.4, ze - zs, 0, zm, 0.148, { offset: true });
+      walk.renderOrder = 1;
+      const gold = M('#c9a23a', 0.35, 0.6);
+      for (const sx of [-1, 1]) P.base.box(0.14, 0.012, ze - zs, gold, sx * 3.27, 0.146, zm, { cast: false });
+      const ring = P.base.mesh(new THREE.RingGeometry(0.9, 1.15, 40), gold, 0, 0.152, zm, 0, { cast: false, rx: -PI / 2 });
+      ring.renderOrder = 2;
+    }
+    // parsel kenarı: koyu taş bordür (0,5 m)
+    const dark = M('#8d8576', 0.85);
+    P.base.box(w - 0.2, 0.012, 0.5, dark, 0, 0.146, d / 2 - 0.35, { cast: false });
+    // çiçekli saksılar (otobüs durağı sağ önde: x 3,5…6,5 · z 13,5…15,5 → saksılar dışında)
+    const soil = M('#4a3322', 0.95);
+    const leaf = M('#2f6b34', 0.8);
+    const red = M('#d32f2f', 0.6);
+    const white = M('#f3f0e8', 0.6);
+    const pzz = Math.min(d / 2 - 2.6, pz + 5.4);
+    for (const sx of [-1, 1]) {
+      const cx = sx * 10.6;
+      P.base.box(5.2, 0.46, 1.1, stone2, cx, 0, pzz);
+      P.base.box(4.9, 0.04, 0.85, soil, cx, 0.44, pzz, { cast: false });
+      P.base.solid(cx, pzz, 2.6, 0.55);
+      for (let i = 0; i < 9; i++) {
+        const fx = cx - 2.1 + i * 0.525;
+        P.base.box(0.34, 0.22, 0.5, leaf, fx, 0.46, pzz, { cast: false });
+        P.base.box(0.2, 0.12, 0.2, i % 2 ? white : red, fx, 0.66, pzz - 0.1, { cast: false });
+        P.base.box(0.18, 0.1, 0.18, i % 2 ? red : white, fx + 0.1, 0.64, pzz + 0.14, { cast: false });
+      }
+    }
+  }
   P.base.item('streetlamp', -w / 2 + 1, d / 2 - 1.2, 0);
   P.base.item('streetlamp', w / 2 - 1, d / 2 - 1.2, 4);
   P.base.light(0, 6, pz + 3, '#ffe3ae', 8, 16);

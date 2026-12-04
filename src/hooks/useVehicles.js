@@ -1,41 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
+import { sharedSubscribe, sharedSnap } from '../lib/sharedLive';
+
+// v238: oyuncu başına TEK paylaşılan dinleyici (eskiden bu kancayı kullanan her bileşen ayrı dinleyici açıyordu)
+const EMPTY = [];
+const DONE = { data: EMPTY, loading: false };
+const openVeh = (uid) => (onData, onErr) =>
+  onSnapshot(
+    query(collection(db, 'vehicles'), where('ownerId', '==', uid)),
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      // galeri sırası (catalogId artan) — her yerde aynı düzen
+      list.sort((a, b) => (a.catalogId || 0) - (b.catalogId || 0));
+      onData(list);
+    },
+    (err) => {
+      console.error('useVehicles dinleme hatası:', err);
+      onErr(err);
+    }
+  );
 
 export function useVehicles() {
   const { user } = useAuth();
-  const [vehicles, setVehicles] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!user) {
-      setVehicles([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    const q = query(collection(db, 'vehicles'), where('ownerId', '==', user.uid));
-    const unsubscribe = onSnapshot(
-      q,
-      (snap) => {
-        // Galerideki sırayla (catalogId artan, yani fiyat artan) hizalanıyor
-        // — kullanıcı bir modelden en fazla 1 tane sahip olabildiği için bu
-        // sıralama her yerde (garaj, profil, bahisli yarış/antrenman araç
-        // seçimi, 2. el satış "senin ilanların" vb.) tutarlı ve tekrar
-        // eden bir düzen sağlıyor.
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        list.sort((a, b) => (a.catalogId || 0) - (b.catalogId || 0));
-        setVehicles(list);
-        setLoading(false);
-      },
-      (err) => {
-        console.error('useVehicles dinleme hatası:', err);
-        setLoading(false);
-      }
-    );
-    return unsubscribe;
-  }, [user]);
-
-  return { vehicles, loading };
+  const uid = user?.uid || null;
+  const key = uid ? `vehicles/${uid}` : null;
+  const sub = useCallback((fn) => (key ? sharedSubscribe(key, openVeh(uid), EMPTY, fn) : () => {}), [key, uid]);
+  const get = useCallback(() => (key ? sharedSnap(key, openVeh(uid), EMPTY) : DONE), [key, uid]);
+  const snap = useSyncExternalStore(sub, get, get);
+  return { vehicles: snap.data || EMPTY, loading: snap.loading };
 }

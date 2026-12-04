@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
+import { overlayView, overlayBase, onOverlay } from '../lib/optimistic';
 
 // useMyFutbolTeam — KULLANICI REVİZESİ (Menajerlik Sistemi): bir oyuncu
 // SAHİP OLDUĞU bir takım (ownedTeam) İLE menajerliğini yaptığı BAŞKA bir
@@ -66,8 +67,18 @@ export function useMyFutbolTeam() {
   }, [user]);
 
   const loading = ownedLoading || managedLoading;
-  const team = managedTeam || ownedTeam;
+  // v238: iyimser katman (kadro / dizilim değişince tüm futbol ekranlarında hemen görünsün; anahtar futbolTeam/ID)
+  const rawTeam = managedTeam || ownedTeam;
+  const tid = rawTeam?.id || null;
+  const [, setOv] = useState(0);
+  useEffect(() => (tid ? onOverlay(`futbolTeam/${tid}`, () => setOv((v) => v + 1)) : undefined), [tid]);
+  useEffect(() => {
+    if (rawTeam) overlayBase(`futbolTeam/${rawTeam.id}`, rawTeam);
+  }, [rawTeam]);
+  const team = rawTeam ? overlayView(`futbolTeam/${rawTeam.id}`, rawTeam) : null;
   const role = managedTeam ? 'manager' : ownedTeam ? 'owner' : null;
 
-  return { ownedTeam, managedTeam, team, role, loading };
+  const ownedV = ownedTeam && team && ownedTeam.id === team.id ? team : ownedTeam;
+  const managedV = managedTeam && team && managedTeam.id === team.id ? team : managedTeam;
+  return { ownedTeam: ownedV, managedTeam: managedV, team, role, loading };
 }

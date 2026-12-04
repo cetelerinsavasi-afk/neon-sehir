@@ -1035,7 +1035,7 @@ export default function ParkWorldScreen({ onExit }) {
         <div className="pw-panel-backdrop" onClick={() => setPanel(null)}>
           <div className="pw-panel" onClick={(e) => e.stopPropagation()}>
             <p className="pw-panel-title">🕶️ Şüpheli Adam</p>
-            <ShadyDealPanel qty={contrabandQty} busy={sellBusy} onSell={handleSell} />
+            <ShadyDealPanel qty={contrabandQty} busy={sellBusy} onSell={handleSell} onResult={user ? (r) => setSellResult({ ...r, _k: Date.now() }) : undefined} onError={(m) => setError(m)} />
             {error && <p className="pw-error">{error}</p>}
             <button className="pw-panel-btn" onClick={() => setPanel(null)}>Uzaklaş</button>
           </div>

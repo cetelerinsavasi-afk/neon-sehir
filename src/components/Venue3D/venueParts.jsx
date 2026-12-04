@@ -591,7 +591,7 @@ export function ParkPart({ venue, panel, setPanel, flash, walk, engineRef }) {
       )}
       {panel === 'npc' && (
         <Sheet title="🕶️ Şüpheli Adam" onClose={() => setPanel(null)}>
-          <ShadyDealPanel qty={qty} busy={busy === 'risky' || busy === 'safe' ? busy : null} onSell={sell} />
+          <ShadyDealPanel qty={qty} busy={busy === 'risky' || busy === 'safe' ? busy : null} onSell={sell} onResult={(r) => setSellResult({ ...r, _k: Date.now() })} onError={(m) => setErr(m)} />
           {err && <p className="ws-error">{err}</p>}
         </Sheet>
       )}

@@ -1,6 +1,7 @@
 import { invalidateCachedQueries } from '../lib/cachedQuery';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase';
+import { serial } from '../lib/optimistic';
 
 /**
  * gameActions — Faz 2 kapsamındaki oyun-kritik işlemler.
@@ -216,7 +217,11 @@ export const migrateWeaponLifeCap10 = () =>
 
 // --- Faz 5: Şüphe Yönetimi ve Soygun ---
 
-export const prayAtMosque = () => httpsCallable(functions, 'prayAtMosque')();
+// v238: şüpheyi değiştiren işlemler (ibadet, rüşvet, bağış, park satışı) oyuncunun TEK işlem sırasından
+// geçer (lib/optimistic › serial) → nereden basılırsa basılsın sunucuda basış sırasıyla işlenir
+// (önce şüphe düşer, sonra riskli satışın riski hesaplanır). raw* : sıranın İÇİNDEN çağrılacak ham hâller.
+export const rawPrayAtMosque = () => httpsCallable(functions, 'prayAtMosque')();
+export const prayAtMosque = () => serial(rawPrayAtMosque);
 
 export const becomeBeggar = (note) => httpsCallable(functions, 'becomeBeggar')({ note });
 
@@ -234,7 +239,8 @@ export const claimImamSalary = () => httpsCallable(functions, 'claimImamSalary')
 // v108 — Belediye raporu (sadece admin)
 export const getStateReport = () => httpsCallable(functions, 'getStateReport')();
 
-export const bribePolice = () => httpsCallable(functions, 'bribePolice')();
+export const rawBribePolice = () => httpsCallable(functions, 'bribePolice')();
+export const bribePolice = () => serial(rawBribePolice);
 
 export const claimPoliceSalary = () => httpsCallable(functions, 'claimPoliceSalary')();
 
@@ -242,8 +248,9 @@ export const applyReferralCode = (referralCode) =>
   httpsCallable(functions, 'applyReferralCode')({ referralCode });
 
 // v145: itemId verilirse seyyar satıcının menüsünden (ürün ele gelir, günlük sınır yok)
-export const buyFromVendor = (vendorId, itemId) =>
+export const rawBuyFromVendor = (vendorId, itemId) =>
   httpsCallable(functions, 'buyFromVendor')(itemId ? { vendorId, itemId } : { vendorId });
+export const buyFromVendor = (vendorId, itemId) => (itemId ? rawBuyFromVendor(vendorId, itemId) : serial(() => rawBuyFromVendor(vendorId)));
 
 export const attemptHeist = (target) =>
   httpsCallable(functions, 'attemptHeist')({ target });
@@ -255,7 +262,8 @@ export const sellContrabandToDepo = (quantity) =>
   httpsCallable(functions, 'sellContrabandToDepo')({ quantity });
 
 // v103: mode 'risky' (5.000, yakalanma riski, +5 şüphe) | 'safe' (2.500 + çeteye 500, risksiz, günde 10)
-export const sellContrabandAtPark = (mode = 'risky') => httpsCallable(functions, 'sellContrabandAtPark')({ mode });
+export const rawSellContrabandAtPark = (mode = 'risky') => httpsCallable(functions, 'sellContrabandAtPark')({ mode });
+export const sellContrabandAtPark = (mode = 'risky') => serial(() => rawSellContrabandAtPark(mode));
 
 // --- Park Dünyası ---
 

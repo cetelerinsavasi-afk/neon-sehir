@@ -143,22 +143,55 @@ function Routes({ routes, gangId, state, today, memberCount }) {
 // ---------------------------------------------------------------------------
 // Sipariş ver: tır → yol → ürünler
 // ---------------------------------------------------------------------------
+// v238 — az önce sipariş verilen tırlar (sunucu listesi gelene kadar): panel tekrar açılınca o tır
+// seçili / seçilebilir gelmez, harcanan tutar da limit ve kasadan hemen düşülür.
+const localOrders = new Map(); // gangId → [{ truckId, product, cost, at }]
+const liveLocal = (gangId, orders) => {
+  const l = (localOrders.get(gangId) || []).filter((o) => Date.now() - o.at < 120_000 && !orders.some((x) => x.truckId === o.truckId && x.status === 'pending'));
+  localOrders.set(gangId, l);
+  return l;
+};
+// v238 — HAZIR SEPET: kasa / günlük limit / tır kapasitesi içinde en dolu sepet (pahalıdan ucuza açgözlü)
+function bestCart(items, unit, capN, budget) {
+  const q = {};
+  let n = 0;
+  let left = Math.max(0, budget);
+  const byPrice = [...items].sort((a, b) => unit(b.key) - unit(a.key));
+  for (const it of byPrice) {
+    const p = Math.max(1, unit(it.key));
+    const k = Math.max(0, Math.min(capN - n, Math.floor(left / p)));
+    if (k > 0) {
+      q[it.key] = k;
+      n += k;
+      left -= k * p;
+    }
+    if (n >= capN) break;
+  }
+  return q;
+}
 function OrderSheet({ trucks, routes, state, gangId, memberCount, orders, onClose }) {
   const { run, busy } = useGangAction();
   const now = useNow(60_000);
   const today = istDateKey(now);
-  const pendingTruck = new Set(orders.filter((o) => o.status === 'pending').map((o) => o.truckId));
+  const local = liveLocal(gangId, orders);
+  const pendingTruck = new Set([...orders.filter((o) => o.status === 'pending').map((o) => o.truckId), ...local.map((o) => o.truckId)]);
   const eligible = trucks.filter((t) => t.status !== 'retired' && daysBetween(today, t.expiresDateKey) >= 1 && !pendingTruck.has(t.id) && !(t.status === 'in_transit' && t.departDateKey === today));
   const departAt = nextWindowStart(now);
   const heldRoutes = routes.filter((r) => r.holderType === 'gang' && r.holderId === gangId && (!r.untilDateKey || today < r.untilDateKey));
   // v125: yasaklı madde her çeteye açık (üye hakkı)
   const right = memberOrderRight(state, today, memberCount);
   const myRoutes = heldRoutes.some((r) => r.id === 'yasakliMadde') || right <= 0 ? heldRoutes : [...heldRoutes, { id: 'yasakliMadde', dailyOrderLimit: 0, memberOnly: true }];
-  const [truckId, setTruckId] = useState(eligible[0]?.id || null);
+  const [truckId, setTruckIdRaw] = useState(eligible[0]?.id || null);
+  const setTruckId = setTruckIdRaw;
+  // seçili tır artık uygun değilse (az önce sipariş verildi) boştaki ilk tıra geç
+  useEffect(() => {
+    if (truckId && !eligible.some((t) => t.id === truckId)) setTruckIdRaw(eligible[0]?.id || null);
+  }, [truckId, eligible.map((t) => t.id).join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   // v142: bugün kalan sipariş bakiyesi (limit − harcanan) — panel açılınca EN ÇOK
   // bakiyesi olan yol seçili gelir (eşitlikte eski sıra: araba → silah → yasaklı madde)
+  const localSpent = (pid) => local.filter((o) => o.product === pid).reduce((a, o) => a + o.cost, 0);
   const balanceOf = (r) => {
-    const sp = state?.orderSpent?.dateKey === today ? Number(state.orderSpent.byProduct?.[r.id] || 0) : 0;
+    const sp = (state?.orderSpent?.dateKey === today ? Number(state.orderSpent.byProduct?.[r.id] || 0) : 0) + localSpent(r.id);
     return Math.max(0, Number(r.dailyOrderLimit || 0) + (r.id === 'yasakliMadde' ? right : 0) - sp);
   };
   const [product, setProduct] = useState(() => {
@@ -182,10 +215,10 @@ function OrderSheet({ trucks, routes, state, gangId, memberCount, orders, onClos
   const count = Object.values(qty).reduce((a, b) => a + b, 0);
   const cost = Object.entries(qty).reduce((a, [k, q]) => a + q * half(k), 0);
   const cap = GANG_RULES.TRUCK_CAPACITY[product] || 0;
-  const spent = state?.orderSpent?.dateKey === today ? Number(state.orderSpent.byProduct?.[product] || 0) : 0;
+  const spent = (state?.orderSpent?.dateKey === today ? Number(state.orderSpent.byProduct?.[product] || 0) : 0) + localSpent(product);
   const limitLeft = Math.max(0, Number(route?.dailyOrderLimit || 0) + (product === 'yasakliMadde' ? right : 0) - spent);
   // v199: depo kapasitesi kalktı (v196) — sipariş depoya bağlı değil
-  const kasa = Number(state?.kasa || 0);
+  const kasa = Math.max(0, Number(state?.kasa || 0) - local.reduce((a, o) => a + o.cost, 0));
   const over = count > cap || cost > limitLeft || cost > kasa;
 
   // Bir ürün için en fazla adet ve bunu sınırlayan kısıt(lar) (diğer seçimler sabitken)
@@ -212,6 +245,12 @@ function OrderSheet({ trucks, routes, state, gangId, memberCount, orders, onClos
     setQty({ ...qty, [key]: m });
   };
   const hot = (k) => flash.keys.includes(k);
+  // v238: sepet hazır gelir — ürün (yol) değişince ya da panel açılınca en dolu sepet; oyuncu değiştirebilir
+  const fillBest = () => setQty(bestCart(items, half, cap, Math.min(limitLeft, kasa)));
+  useEffect(() => {
+    if (product) fillBest();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product, truckId]);
 
   if (eligible.length === 0 || myRoutes.length === 0) {
     return (
@@ -234,6 +273,16 @@ function OrderSheet({ trucks, routes, state, gangId, memberCount, orders, onClos
           setQty({});
         }}
       />
+      <div className="gx-amount-quick" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
+        <button type="button" className="max" onClick={fillBest}>
+          ✨ En dolu sepet
+        </button>
+        {count > 0 && (
+          <button type="button" className="reset" onClick={() => setQty({})}>
+            🧹 Boşalt
+          </button>
+        )}
+      </div>
       {product === 'yasakliMadde' ? (
         <div className="gx-shop-row">
           <span className="gx-shop-emoji">💊</span>
@@ -304,8 +353,12 @@ function OrderSheet({ trucks, routes, state, gangId, memberCount, orders, onClos
         busy={busy === 'placeOrder'}
         onClick={async () => {
           const payload = { truckId, product, items: Object.fromEntries(Object.entries(qty).filter(([, q]) => q > 0)) };
+          // v238: tır hemen "dolu" sayılır (tekrar açılınca seçili gelmez), harcama limitten / kasadan düşülür
+          const mine = { truckId, product, cost, at: Date.now() };
+          localOrders.set(gangId, [...(localOrders.get(gangId) || []), mine]);
           const r = await run('placeOrder', payload, { success: '📦 Sipariş verildi', withRequestId: true });
           if (r) onClose();
+          else localOrders.set(gangId, (localOrders.get(gangId) || []).filter((o) => o !== mine));
         }}
       >
         📦 {fmt(cost)}

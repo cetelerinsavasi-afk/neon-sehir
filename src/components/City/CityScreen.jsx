@@ -2845,7 +2845,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
       )}
       {panel?.kind === 'shady' && (
         <Sheet title="🕶️ Şüpheli Adam" onClose={() => setPanel(null)}>
-          <ShadyDealPanel qty={inventory?.yasakliMadde || 0} busy={busy === 'risky' || busy === 'safe' ? busy : null} onSell={shadySell} />
+          <ShadyDealPanel qty={inventory?.yasakliMadde || 0} busy={busy === 'risky' || busy === 'safe' ? busy : null} onSell={shadySell} onResult={(r) => setSellResult({ ...r, _k: Date.now() })} onError={(m) => flash(m)} />
         </Sheet>
       )}
       <SaleToast result={sellResult} onClose={() => setSellResult(null)} />

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useFutbolTeamPlayers } from '../../hooks/useFutbolTeamPlayers';
 import { setFutbolLineup } from '../../services/gameActions';
+import { optimistic } from '../../lib/optimistic';
 import { formatCountdown, isFutbolLineupLockedIstanbul, msUntilFutbolLineupUnlock } from '../../lib/istanbulTime';
 import FutbolPlayerAvatar from './FutbolPlayerAvatar';
 import InfoTooltip from '../InfoTooltip/InfoTooltip';
@@ -236,18 +237,36 @@ export default function FutbolKadro({ team, role }) {
   const totalNeeded = Object.values(FORMATIONS[formation]).reduce((a, b) => a + b, 0);
   const isComplete = flatLineup.length === totalNeeded;
 
+  // v238: kaydetme iyimser — kadro takım belgesinin katmanına hemen yazılır (transfer / takım ekranları
+  // eski kadroyu göstermez), sunucu sırayla kaydeder; hata olursa geri alınır ve mesaj çıkar.
+  const pendingSaveRef = useRef(null);
+  const saveLineup = (p, quiet = false) => {
+    pendingSaveRef.current = null;
+    if (!quiet) setMessage('Kaydedildi ✓');
+    return optimistic(
+      [{ key: `futbolTeam/${p.teamId}`, set: { formation: p.formation, tactic: p.tactic, mucadele: p.mucadele, lineup: p.lineup } }],
+      () => setFutbolLineup(p.teamId, p.formation, p.tactic, p.lineup, p.mucadele)
+    ).catch((err) => {
+      if (!quiet) setMessage(err?.message || 'Kaydedilemedi.');
+    });
+  };
   const handleSave = async () => {
     setBusy(true);
-    setMessage('');
     try {
-      await setFutbolLineup(team.id, formation, tactic, flatLineup, mucadele);
-      setMessage('Kaydedildi ✓');
-    } catch (err) {
-      setMessage(err?.message || 'Kaydedilemedi.');
+      await saveLineup({ teamId: team.id, formation, tactic, lineup: flatLineup, mucadele });
     } finally {
       setBusy(false);
     }
   };
+  // ekrandan çıkılırken bekleyen otomatik kayıt İPTAL EDİLMEZ, hemen gönderilir (eskiden 0,9 sn dolmadan
+  // sekme değişince kayıt hiç yapılmıyordu → transfer ekranında eski kadro)
+  useEffect(
+    () => () => {
+      if (pendingSaveRef.current) saveLineup(pendingSaveRef.current, true);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
 
   // Dizilim, taktik ya da slotlar TAMAMLANMIŞ haldeyken değişince (kısa
   // bir debounce ile — her tek tık için ayrı ayrı sunucuya gitmesin)
@@ -261,9 +280,11 @@ export default function FutbolKadro({ team, role }) {
       return;
     }
     if (!isComplete || lineupLocked) return;
+    const payload = { teamId: team.id, formation, tactic, lineup: flatLineup, mucadele };
+    pendingSaveRef.current = payload;
     const t = setTimeout(() => {
-      handleSave();
-    }, 900);
+      if (pendingSaveRef.current === payload) saveLineup(payload);
+    }, 600);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formation, tactic, mucadele, flatLineupKey, isComplete, lineupLocked]);

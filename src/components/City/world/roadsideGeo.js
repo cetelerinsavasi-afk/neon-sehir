@@ -4,7 +4,7 @@
 // gidiş şeridinin yanı; sol (−1) = dönüş şeridinin yanı.
 // =============================================================================
 import { frameAt, ROAD_HALF, RIVER, riverMeander, naturalH } from './route.js';
-import { PIST_AREAS, PIST_ROAD, CAR_GATE } from './pistPlan.js'; // v219: Neon Şehir Pisti
+import { PIST_AREAS, PIST_ROAD } from './pistPlan.js'; // v219: Neon Şehir Pisti
 
 const PI = Math.PI;
 export const ss = (a, b, x) => {
@@ -563,17 +563,37 @@ export function geo() {
     const hw = (a.x1 - a.x0) / 2;
     const hd = (a.z1 - a.z0) / 2;
     const pd = { key: a.key, kind: a.kind, name: a.name, glyph: a.glyph, cx: a.x0 + hw, cz: a.z0 + hd, ry: 0, y0: 5, x0: -hw, x1: hw, z0: -hd, z1: hd, soft: true, round: a.round || 0, roundT: a.roundT || 0 };
-    pd.yAt = () => 5.05;
-    // v237: pist girişindeki araç kapısının önü (kapı görevlisinin durduğu asfalt yama, pist.js: tL + 0,09)
-    // cep zemininden 9 cm yüksek çiziliyor → yürürken ayaklar asfalta gömülüyordu. Yürüme zemini yamanın üstü.
-    if (a.kind === 'pistgiris') {
-      const gx = (CAR_GATE?.x ?? 506) - 3.9;
-      pd.yAt = (lx, lz) => {
-        const x = pd.cx + lx;
-        const z = pd.cz + lz;
-        return Math.abs(x - gx) < 8.3 && Math.abs(z + 207.4) < 5 ? 5.14 : 5.05;
-      };
-    }
+    // v238: cep zemini 5,05; üstüne çizilen yol / asfalt / park yeri şeritleri (pist.js › walkReg) yürüme
+    // zeminidir → ayak gömülmez (v237'de sadece kapı görevlisinin asfaltı düzeltilmişti, yollar 5 cm gömüyordu)
+    pd.walkSurf = null;
+    pd.yAt = (lx, lz) => {
+      let y = 0.05;
+      const W = pd.walkSurf;
+      if (W) for (const w of W) {
+        if (w.y <= y) continue;
+        if (w.k === 'rect') {
+          if (lx >= w.x0 && lx <= w.x1 && lz >= w.z0 && lz <= w.z1) y = w.y;
+          continue;
+        }
+        if (!w.bb) {
+          let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+          for (const [px, pz] of w.pts) { x0 = Math.min(x0, px); x1 = Math.max(x1, px); z0 = Math.min(z0, pz); z1 = Math.max(z1, pz); }
+          w.bb = [x0 - w.hw, x1 + w.hw, z0 - w.hw, z1 + w.hw];
+        }
+        if (lx < w.bb[0] || lx > w.bb[1] || lz < w.bb[2] || lz > w.bb[3]) continue;
+        const P = w.pts;
+        const h2 = w.hw * w.hw;
+        for (let k = 0; k + 1 < P.length; k++) {
+          const ax = P[k][0], az = P[k][1];
+          const dx = P[k + 1][0] - ax, dz = P[k + 1][1] - az;
+          const L2 = dx * dx + dz * dz || 1;
+          const t = Math.max(0, Math.min(1, ((lx - ax) * dx + (lz - az) * dz) / L2));
+          const ex = ax + dx * t - lx, ez = az + dz * t - lz;
+          if (ex * ex + ez * ez <= h2) { y = w.y; break; }
+        }
+      }
+      return pd.y0 + y;
+    };
     pd.r = Math.hypot(hw, hd) + 2;
     pd.mx = pd.cx;
     pd.mz = pd.cz;
