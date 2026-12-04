@@ -459,7 +459,7 @@ export function buildStadyum(kit, lot) {
     if (!inTunnel(x, z, 0.15)) kit.solid(x, z, 0.55, 0.32, yaw);
   });
   kit.ellipse(0, 0, 34, 27.6, { car: true }); // arabalar stadyuma girmez
-  kit.height(0, 0, 34.4, stadiumHeight); // tribün basamakları
+  kit.height(0, 0, 34.4, stadiumHeight, { stands: true }); // tribün basamakları
   kit.area(0, 0, OUT_RX - 0.3, OUT_RZ - 0.3, 'stadyum');
   buildStadiumParking(kit, lot);
   // ana giriş: v151 — güney tünelinin içi (stadyum alanında doğulur → üstte Futbol düğmesi hemen görünür)

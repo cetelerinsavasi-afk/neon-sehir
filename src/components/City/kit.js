@@ -10,6 +10,8 @@ const MOBILE = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i
 const ANISO = MOBILE ? 2 : 8;
 import { M, buildItem, itemBoxes, CATALOG_MAP } from '../HouseScreen/houseCatalog.js';
 import { floorDef, wallDef, surfaceTexture } from '../HouseScreen/houseTextures.js';
+import { grassTexture } from './organik/trees.js';
+export const GRASS_REP = 5;
 
 export { M, THREE };
 // v228 — eşya boyu önbelleği (anahtar|düşük poligon): yükseklik ölçüsü eşya türü başına bir kez
@@ -82,6 +84,9 @@ function cached(key, make) {
 // Oyunun zemin dokusu (kaldırım, asfalt, çim, mermer…) — dünya ölçekli UV ile paylaşılır
 export function floorMat(key) {
   return cached(`f:${key}`, () => {
+    // v239: çim her yerde organik şehrin yeni çimi (lekeli, ot çizgili) — eski düz desen haritanın geri kalanında
+    // (pist, cepler, köyler, mekân bahçeleri) şehirle uyuşmuyordu
+    if (key === 'cim') return new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1, metalness: 0 });
     const def = floorDef(key);
     const map = surfaceTexture(def, 1, 1);
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
@@ -89,6 +94,7 @@ export function floorMat(key) {
   });
 }
 export function floorRep(key) {
+  if (key === 'cim') return GRASS_REP; // v239: yeni çim dokusu 5 m'de tekrar (organik şehirle aynı)
   return floorDef(key).rep || 2.5;
 }
 // Oyunun duvar dokusu (mermer kaplama, tuğla, brüt beton…)
@@ -754,11 +760,11 @@ export class Kit {
     this.solids.push({ o, x: 0, z: 0, hw: rx, hd: rz, ell: true, car });
   }
   // v149 — yerel zemin yüksekliği: (x, z) kit yerelinde, r yarıçap içinde fn(x, z) → y (null: düz zemin)
-  height(x, z, r, fn) {
+  height(x, z, r, fn, { stands = false } = {}) {
     const o = new THREE.Object3D();
     o.position.set(x, 0, z);
     this.group.add(o);
-    this.heights.push({ o, r, fn });
+    this.heights.push({ o, r, fn, stands }); // v239: stands — tribün (yön / kamera tribün davranışı sadece orada)
   }
   // v149 — adlandırılmış elips alan (ör. 'stadyum')
   area(x, z, rx, rz, key) {

@@ -243,12 +243,16 @@ export function buildCamiiVenue(lot) {
   const P = newParts('camii');
   const { w, d } = lot;
   const venue = gameVenue('camii');
-  P.base.floor('mermer_beyaz', w, d, 0, 0);
+  P.base.floor(skinFloor(lot, 'mermer_beyaz'), w, d, 0, 0);
   const lead = M('#7f8ea3', 0.35, 0.55);
   const gold = M('#d9a93c', 0.25, 1);
   const stone = M('#d8cdb6', 0.7);
-  const extH = 7.4;
-  shell(P, { ext: wallExt('mermer_duvar'), extH, venue, doorKey: 'door_cift', ceil: '#f6f4ee' });
+  const extH = lot.skin?.shell?.extH ?? 7.4;
+  shell(P, skinOpt(lot, { ext: wallExt('mermer_duvar'), extH, venue, doorKey: 'door_cift', ceil: '#f6f4ee' }));
+  if (lot.skin) {
+    skinDeco(P, lot, { extH });
+    return finish(P, 'camii', venue, { x: DOOR.x, z: FZ + 1.2 });
+  }
   const bw = ROOM.W + 2 * T;
   const bd = ROOM.D + 2 * T;
   const bz = RZ;
@@ -327,9 +331,14 @@ export function buildBankaVenue(lot) {
   const P = newParts('banka');
   const { w, d } = lot;
   const venue = gameVenue('banka');
-  P.base.floor('mermer_beyaz', w, d, 0, 0);
-  const extH = 6;
-  shell(P, { ext: wallExt('mermer_duvar'), extH, venue, doorKey: 'door_doner' });
+  P.base.floor(skinFloor(lot, 'mermer_beyaz'), w, d, 0, 0);
+  const extH = lot.skin?.shell?.extH ?? 6;
+  shell(P, skinOpt(lot, { ext: wallExt('mermer_duvar'), extH, venue, doorKey: 'door_doner' }));
+  if (lot.skin) {
+    skinDeco(P, lot, { extH });
+    bankaAtms(P);
+    return finish(P, 'banka', venue, { x: DOOR.x, z: FZ + 1.2 });
+  }
   const bw = ROOM.W + 2 * T;
   const bd = ROOM.D + 2 * T;
   const H = 46;
@@ -370,13 +379,7 @@ export function buildBankaVenue(lot) {
   }, { repeat: false });
   P.high.mesh(new THREE.PlaneGeometry(2.6, 2.6), new THREE.MeshBasicMaterial({ map: logo, transparent: true, toneMapped: false, depthWrite: false }), -4.6, H - 4.5, FZ - 0.3, 0, { cast: false });
   P.high.sign('bankalobi', 'PARARA BANK', 0.75, 0, 5.4, FZ + 0.06, 0, { color: '#ffffff', glow: '#5ad8ff', font: '800 100px Arial, sans-serif', li: 5, ld: 9 });
-  P.base.item('atm', -3.0, FZ + 0.35, 0, 0);
-  P.base.item('atm', -6.0, FZ + 0.35, 0, 0);
-  // v157.4: dış ATM'ler kullanılabilir (yaklaşınca 🏧 ATM düğmesi)
-  P.base.zone({ x: -3.0, z: FZ + 1.1, r: 1.3, kind: 'atm', title: '🏧 ATM' });
-  P.base.zone({ x: -6.0, z: FZ + 1.1, r: 1.3, kind: 'atm', title: '🏧 ATM' });
-  // v221: kırmızı ipli bariyerler kapıya giden koridor gibi (cepheye dik) — eskiden cepheye paralel, kapının önünü kesiyordu
-  for (const z of [FZ + 1.25, FZ + 2.45]) for (const sx of [-1, 1]) P.base.item('stanchion', DOOR.x + sx * 1.45, z, 2, 0);
+  bankaAtms(P);
   P.base.item('planter', -w / 2 + 1.2, d / 2 - 0.8, 0);
   P.base.item('planter', w / 2 - 1.2, d / 2 - 0.8, 0);
   P.base.item('streetlamp', -w / 2 + 0.8, FZ + 2.5, 0);
@@ -386,15 +389,30 @@ export function buildBankaVenue(lot) {
   return finish(P, 'banka', venue, { x: DOOR.x, z: FZ + 1.2 });
 }
 
+// dış ATM'ler (kullanılabilir) + kapıya giden ipli koridor — oyunun ve organik cephenin ortak parçası
+function bankaAtms(P) {
+  P.base.item('atm', -3.0, FZ + 0.35, 0, 0);
+  P.base.item('atm', -6.0, FZ + 0.35, 0, 0);
+  // v157.4: dış ATM'ler kullanılabilir (yaklaşınca 🏧 ATM düğmesi)
+  P.base.zone({ x: -3.0, z: FZ + 1.1, r: 1.3, kind: 'atm', title: '🏧 ATM' });
+  P.base.zone({ x: -6.0, z: FZ + 1.1, r: 1.3, kind: 'atm', title: '🏧 ATM' });
+  // v221: kırmızı ipli bariyerler kapıya giden koridor gibi (cepheye dik) — eskiden cepheye paralel, kapının önünü kesiyordu
+  for (const z of [FZ + 1.25, FZ + 2.45]) for (const sx of [-1, 1]) P.base.item('stanchion', DOOR.x + sx * 1.45, z, 2, 0);
+}
+
 // =============================================================================
 export function buildKarakolVenue(lot) {
   DOOR.x = 5;
   const P = newParts('karakol');
   const { w, d } = lot;
   const venue = gameVenue('karakol');
-  P.base.floor('asfalt', w, d, 0, 0);
-  const extH = 8;
-  shell(P, { ext: wallExt('beton_duvar', '#b9c3d6'), extH, venue, doorKey: 'door_market' });
+  P.base.floor(skinFloor(lot, 'asfalt'), w, d, 0, 0);
+  const extH = lot.skin?.shell?.extH ?? 8;
+  shell(P, skinOpt(lot, { ext: wallExt('beton_duvar', '#b9c3d6'), extH, venue, doorKey: 'door_market' }));
+  if (lot.skin) {
+    skinDeco(P, lot, { extH });
+    return finish(P, 'karakol', venue, { x: DOOR.x, z: FZ + 1.3 });
+  }
   const bw = ROOM.W + 2 * T;
   const bd = ROOM.D + 2 * T;
   P.high.box(bw + 0.1, 0.5, bd + 0.1, M('#1a2a6c', 0.5), 0, LOWH, RZ);
@@ -440,11 +458,16 @@ export function buildBelediyeVenue(lot) {
   const P = newParts('belediye');
   const { w, d } = lot;
   const venue = BELEDIYE_HALL;
-  P.base.floor('kaldirim', w, d, 0, 0);
+  P.base.floor(skinFloor(lot, 'kaldirim'), w, d, 0, 0);
   const stone = M('#ddd5c4', 0.75);
   const stone2 = M('#c9c0ad', 0.8);
-  const extH = 9.5;
-  shell(P, { ext: colExt(stone), extH, venue, doorKey: 'door_cift' });
+  const extH = lot.skin?.shell?.extH ?? 9.5;
+  shell(P, skinOpt(lot, { ext: colExt(stone), extH, venue, doorKey: 'door_cift' }));
+  if (lot.skin) {
+    skinDeco(P, lot, { extH });
+    for (const [lx, lz] of [[-8, -4], [8, -4], [-8, 5], [8, 5], [0, 2]]) P.int.light(lx, ROOM.H - 0.3, lz, '#fff1d6', 4.5, 12);
+    return finish(P, 'belediye', venue, { x: DOOR.x, z: FZ + 1.3 });
+  }
   const bw = ROOM.W + 2 * T;
   const bd = ROOM.D + 2 * T;
   const bz = RZ;
@@ -720,6 +743,20 @@ function finish(P, type, venue, door) {
   return { ...P, type, venue, door: { x: door.x + rx, z: door.z }, doorX: DOOR.x, kits: [P.base, P.high, P.int, ...P.low], room };
 }
 
+// v239 — organik şehir: prototipin yeni dış cephesi (lot.skin = { shell?, floor?, deco(ctx) }).
+// Kabuk (duvarlar, kapı, çarpışma, kamera engeli), iç mekân ve oynanış parçaları oyundaki gibi kalır;
+// sadece süsler (cephe, çatı, kule, tabela) değişir. Parça kuralı: ön cephe 0–LOWH → low[0], yanlar low[1]/[3],
+// arka low[2], LOWH üstü → high, binadan ayrı zemin süsleri → base.
+function skinOpt(lot, o) {
+  return lot.skin?.shell ? { ...o, ...lot.skin.shell } : o;
+}
+function skinDeco(P, lot, extra = {}) {
+  const BWs = ROOM.W + 2 * T;
+  const BDs = ROOM.D + 2 * T;
+  lot.skin.deco({ P, BW: BWs, BD: BDs, RZ, FZ: RZ + ROOM.D / 2 + T, DX: DOOR.x, LOWH, T, w: lot.w, d: lot.d, ...extra });
+}
+const skinFloor = (lot, key) => lot.skin?.floor || key;
+
 // =============================================================================
 // DİĞER MEKÂNLAR — DIŞ GÖRÜNÜŞ OYUNDAKİ BİNALARIN AYNISI (buildings.js / areas.js /
 // jobBuildings.js); sadece gövde oyundaki odayı (18 × 14 m) alacak kadar büyüdü,
@@ -805,11 +842,15 @@ export function buildCasinoVenue(lot) {
   DOOR.x = 0;
   const P = newParts('casino');
   const { w, d } = lot;
-  P.base.floor('mermer_siyah', w, d, 0, 0, 0.14);
+  P.base.floor(skinFloor(lot, 'mermer_siyah'), w, d, 0, 0, 0.14);
   P.base.floor('hali_bordo', 3.2, d / 2 - FRONT, 0, (FRONT + d / 2) / 2, 0.16);
-  const extH = 9;
+  const extH = lot.skin?.shell?.extH ?? 9;
   const venue = gazinoVenue();
-  shell(P, { ext: wallExt('damask'), extH, venue, doorKey: 'door_cift' });
+  shell(P, skinOpt(lot, { ext: wallExt('damask'), extH, venue, doorKey: 'door_cift' }));
+  if (lot.skin) {
+    skinDeco(P, lot, { extH });
+    return finish(P, 'casino', venue, { x: 0, z: FRONT + 1.4 });
+  }
   const pink = glowMat('#ff3fa0', 2.2);
   const gold = glowMat('#ffcf5a', 2.4);
   for (let i = 0; i < 11; i++) {
@@ -1178,7 +1219,7 @@ export function buildSporVenue(lot) {
   DOOR.x = 0;
   const P = newParts('spor');
   const { w, d } = lot;
-  P.base.floor('beton', w, d, 0, 0);
+  P.base.floor(skinFloor(lot, 'beton'), w, d, 0, 0);
   const extH = 8.6;
   const dk = M('#2a2e36', 0.4, 0.7);
   // cam giydirme cephe: alt kuşak + cam + dikmeler (köşelerde dört kenar)
@@ -1220,6 +1261,12 @@ export function buildSporVenue(lot) {
   sporUpper(P.high, { s, l, c, u, d: dd });
   sporStairs(P.high, dk);
   sporCeil(P.int);
+  if (lot.skin) {
+    skinDeco(P, lot, { extH });
+    P.base.light(2.1, 7, RZ - 1.4, '#5ad8ff', 7, 11);
+    P.base.light(-5, 7, RZ, '#fff1d6', 5, 9);
+    return finish(P, 'spor', NEW_VENUES.spor, { x: 0, z: FRONT + 1.2 });
+  }
   for (let i = 0; i < 3; i++) P.high.box(5, 0.06, 0.4, glowMat('#e9fbff', 2.5), -6 + i * 6, extH - 0.1, RZ, { cast: false });
   P.base.light(2.1, 7, RZ - 1.4, '#5ad8ff', 7, 11);
   P.base.light(-5, 7, RZ, '#fff1d6', 5, 9);
@@ -1282,10 +1329,14 @@ export function buildNetKafeVenue(lot) {
   DOOR.x = 3.5;
   const P = newParts('netkafe');
   const { w, d } = lot;
-  P.base.floor('kaldirim', w, d, 0, 0);
-  const extH = 7;
-  shell(P, { ext: glassExt('#2a2440'), extH, venue: NEW_VENUES.netkafe, doorKey: 'door_cam', vitrine: true, ceil: '#14161c' }); // v219: cam cephe
+  P.base.floor(skinFloor(lot, 'kaldirim'), w, d, 0, 0);
+  const extH = lot.skin?.shell?.extH ?? 7;
+  shell(P, skinOpt(lot, { ext: glassExt('#2a2440'), extH, venue: NEW_VENUES.netkafe, doorKey: 'door_cam', vitrine: true, ceil: '#14161c' })); // v219: cam cephe
   nkInner(P); // v219: iç duvar kaplaması + neon şeritler
+  if (lot.skin) {
+    skinDeco(P, lot, { extH });
+    return finish(P, 'netkafe', NEW_VENUES.netkafe, { x: 3.5, z: FRONT + 1.2 });
+  }
   P.high.box(BW + 0.4, 0.5, BD + 0.4, M('#181226', 0.5), 0, extH, RZ);
   P.high.mesh(new THREE.PlaneGeometry(BW, extH - 2.9), GLASS(), 0, 2.9 + (extH - 2.9) / 2, FRONT + 0.03, 0, { cast: false });
   P.high.mesh(new THREE.PlaneGeometry(BD, extH), GLASS(), BW / 2 + 0.03, extH / 2, RZ, PI / 2, { cast: false });
@@ -1788,14 +1839,44 @@ const geoH = (o) => {
   if (!g.boundingBox) g.computeBoundingBox();
   return g.boundingBox.max.y - g.boundingBox.min.y;
 };
+// haber ajansı içi: video duvarı, stüdyo ışıkları, stüdyo bölgeleri (oyunun ve organik cephenin ortak parçası)
+function haberInner(P) {
+  // iç: arka duvarda video duvarı, stüdyo ışık rampası, stüdyo zemin çizgileri
+  const inn = P.int;
+  const vw = newsScreenTex('haber_vw', 'NEON 24', 'CANLI', '#c8141e', '#7a0a12');
+  inn.box(5.6, 2.7, 0.12, M('#0a0d14', 0.4, 0.5), 0, 0.55, -ROOM.D / 2 + 0.08, { cast: false });
+  inn.mesh(new THREE.PlaneGeometry(5.3, 2.45), new THREE.MeshBasicMaterial({ map: vw, toneMapped: false }), 0, 1.9, -ROOM.D / 2 + 0.15, 0, { cast: false });
+  for (const sx of [-1, 1]) {
+    inn.box(5.4, 0.12, 0.12, M('#2a2f3a', 0.4, 0.7), sx * 4.6, ROOM.H - 0.35, -2.6, { cast: false });
+    for (let i = 0; i < 4; i++) {
+      const lx = sx * 4.6 - 2 + i * 1.33;
+      inn.cyl(0.13, 0.17, 0.32, M('#14161b', 0.4, 0.6), lx, ROOM.H - 0.75, -2.6, 10);
+      inn.cyl(0.13, 0.13, 0.02, glowMat(i % 2 ? '#bfe9ff' : '#fff4e0', 2.2), lx, ROOM.H - 0.77, -2.6, 10, { cast: false });
+    }
+    inn.box(5.2, 0.015, 0.06, glowMat('#38d1ff', 1.8), sx * 4.6, 0.17, -1.2, { cast: false });
+    inn.sign(`haber_st${sx}`, sx < 0 ? 'STÜDYO 1' : 'STÜDYO 2', 0.32, sx * 4.6, 3.05, -ROOM.D / 2 + 0.14, 0, { color: '#ffffff', bg: '#c8141e', font: '900 100px Arial, sans-serif', light: false });
+  }
+  inn.sign('haber_hm', 'HABER MERKEZİ', 0.34, -ROOM.W / 2 + 0.1, 2.6, 3.6, PI / 2, { color: '#ffffff', bg: '#1d2a4a', font: '900 100px Arial, sans-serif', light: false });
+  // stüdyo bölgeleri (haber masasının koltuğuna oturunca "🎙️ Röportaj ver")
+  [['hb_d1', -4.6], ['hb_d2', 4.6]].forEach(([id, x], n) => {
+    // v229: sadece sunucu koltuğuna OTURUNCA (koltuk: masanın NEWS_CHAIR_Z = −0,5 m gerisinde) — koltukta tek kişi
+    P.base.zone({ kind: 'studio', studio: 'haber', itemId: id, title: `📺 Neon Haber Ajansı · Stüdyo ${n + 1}`, x, z: RZ - 4.4, r: 2.4, chairLocal: { x, z: RZ - 4.9, r: 0.8 } });
+  });
+}
+
 export function buildHaberVenue(lot) {
   DOOR.x = 0;
   const P = newParts('haber');
   const { w, d } = lot;
   const venue = NEW_VENUES.haber;
-  P.base.floor('mermer_beyaz', w, d, 0, 0);
-  const extH = 5.2;
-  shell(P, { ext: wallExt('boya_lacivert', '#1d2a4a'), extH, venue, doorKey: 'door_cam', vitrine: true, ceil: '#0c1222' });
+  P.base.floor(skinFloor(lot, 'mermer_beyaz'), w, d, 0, 0);
+  const extH = lot.skin?.shell?.extH ?? 5.2;
+  shell(P, skinOpt(lot, { ext: wallExt('boya_lacivert', '#1d2a4a'), extH, venue, doorKey: 'door_cam', vitrine: true, ceil: '#0c1222' }));
+  if (lot.skin) {
+    skinDeco(P, lot, { extH });
+    haberInner(P);
+    return finish(P, 'haber', venue, { x: DOOR.x, z: FRONT + 1.2 });
+  }
   const bw = ROOM.W + 2 * T;
   const bd = ROOM.D + 2 * T;
   const H = 34;
@@ -1838,27 +1919,7 @@ export function buildHaberVenue(lot) {
   P.high.cyl(0.25, 0.45, 14, steel, 5.6, ry, RZ + 2.4, 8);
   for (let y = 2; y < 14; y += 2.5) P.high.box(1.4 - y * 0.06, 0.08, 0.08, steel, 5.6, ry + y, RZ + 2.4, { cast: false });
   P.high.mesh(new THREE.SphereGeometry(0.28, 10, 8), glowMat('#ff2a3a', 3), 5.6, ry + 14.2, RZ + 2.4, 0, { cast: false });
-  // iç: arka duvarda video duvarı, stüdyo ışık rampası, stüdyo zemin çizgileri
-  const inn = P.int;
-  const vw = newsScreenTex('haber_vw', 'NEON 24', 'CANLI', '#c8141e', '#7a0a12');
-  inn.box(5.6, 2.7, 0.12, M('#0a0d14', 0.4, 0.5), 0, 0.55, -ROOM.D / 2 + 0.08, { cast: false });
-  inn.mesh(new THREE.PlaneGeometry(5.3, 2.45), new THREE.MeshBasicMaterial({ map: vw, toneMapped: false }), 0, 1.9, -ROOM.D / 2 + 0.15, 0, { cast: false });
-  for (const sx of [-1, 1]) {
-    inn.box(5.4, 0.12, 0.12, M('#2a2f3a', 0.4, 0.7), sx * 4.6, ROOM.H - 0.35, -2.6, { cast: false });
-    for (let i = 0; i < 4; i++) {
-      const lx = sx * 4.6 - 2 + i * 1.33;
-      inn.cyl(0.13, 0.17, 0.32, M('#14161b', 0.4, 0.6), lx, ROOM.H - 0.75, -2.6, 10);
-      inn.cyl(0.13, 0.13, 0.02, glowMat(i % 2 ? '#bfe9ff' : '#fff4e0', 2.2), lx, ROOM.H - 0.77, -2.6, 10, { cast: false });
-    }
-    inn.box(5.2, 0.015, 0.06, glowMat('#38d1ff', 1.8), sx * 4.6, 0.17, -1.2, { cast: false });
-    inn.sign(`haber_st${sx}`, sx < 0 ? 'STÜDYO 1' : 'STÜDYO 2', 0.32, sx * 4.6, 3.05, -ROOM.D / 2 + 0.14, 0, { color: '#ffffff', bg: '#c8141e', font: '900 100px Arial, sans-serif', light: false });
-  }
-  inn.sign('haber_hm', 'HABER MERKEZİ', 0.34, -ROOM.W / 2 + 0.1, 2.6, 3.6, PI / 2, { color: '#ffffff', bg: '#1d2a4a', font: '900 100px Arial, sans-serif', light: false });
-  // stüdyo bölgeleri (haber masasının koltuğuna oturunca "🎙️ Röportaj ver")
-  [['hb_d1', -4.6], ['hb_d2', 4.6]].forEach(([id, x], n) => {
-    // v229: sadece sunucu koltuğuna OTURUNCA (koltuk: masanın NEWS_CHAIR_Z = −0,5 m gerisinde) — koltukta tek kişi
-    P.base.zone({ kind: 'studio', studio: 'haber', itemId: id, title: `📺 Neon Haber Ajansı · Stüdyo ${n + 1}`, x, z: RZ - 4.4, r: 2.4, chairLocal: { x, z: RZ - 4.9, r: 0.8 } });
-  });
+  haberInner(P);
   P.base.pool(0, FRONT + 1.8, '#38d1ff', 12, 0.17, 0.45);
   P.base.light(0, 4.6, FRONT + 2.2, '#bfe9ff', 7, 12);
   P.base.item('planter', -w / 2 + 1.2, d / 2 - 0.8, 0);

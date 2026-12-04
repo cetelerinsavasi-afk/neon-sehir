@@ -312,11 +312,19 @@ export function buildGazebo(kit, x, z, r = 2.6, y = 0.14) {
     const ry = -((a0 + a1) / 2) + PI / 2;
     kit.box(L, 0.08, 0.08, wood, mx, y + 1.25, mz, { ry });
     kit.box(L, 0.42, 0.08, dark, mx, y + 0.36, mz, { ry });
-    // içte oturma bankı
+    // v239: korkuluk geçilmez (girişte açık) — eskiden tahtaların içinden geçiliyordu
+    kit.solid(mx, mz, L / 2, 0.12, ry);
+    // içte oturma bankı — oturulur (her bankta bir kişi), yüz çardağın ortasına dönük
     const bxp = x + (Math.cos(a0) + Math.cos(a1)) * (r - 0.35) / 2, bzp = z + (Math.sin(a0) + Math.sin(a1)) * (r - 0.35) / 2;
     kit.box(L * 0.85, 0.08, 0.45, wood, bxp, y + 0.75, bzp, { ry });
     kit.box(L * 0.85, 0.42, 0.08, dark, bxp, y + 0.36, bzp, { ry, cast: false });
+    kit.seats.push({ o: kit.group, x: bxp, y: y + 0.82, z: bzp, yaw: Math.atan2(x - bxp, z - bzp) || 1e-4 });
   }
+  // v239: ahşap taban yürüme yüksekliği (ayak tabana gömülmesin) + orta masa engel
+  const top = y + 0.36;
+  const rr = r + 0.3;
+  kit.height(x, z, rr + 0.2, (lx, lz) => (lx * lx + lz * lz <= rr * rr ? top : null));
+  kit.solid(x, z, 0.55, 0.55);
   // orta masa
   kit.cyl(0.6, 0.6, 0.06, wood, x, y + 1.05, z, 16);
   kit.cyl(0.07, 0.1, 0.7, dark, x, y + 0.36, z, 8);
@@ -699,6 +707,8 @@ export function buildPicnic(kit, lot, seaDir) {
       add(new THREE.BoxGeometry(0.08, 0.74, 1.8), dark, s2 * 0.8, 0.38, 0);
     }
     kit.solid(x, z, 1.0, 0.9, ry);
+    // v239: piknik bankları oturulur (bank başına iki kişi, yüz masaya dönük)
+    for (const s2 of [-1, 1]) for (const bx of [-0.5, 0.5]) kit.seats.push({ o: g, x: bx, y: 0.5, z: s2 * 0.75, yaw: s2 > 0 ? PI : 1e-4 });
     if (i % 2 === 0) {
       // mangal: tuğla ayak + taş tabla + çelik ızgara kutusu (köz parıltısı) + ızgara telleri + baca
       const mx = x + Math.cos(ry) * 2.2, mz = z - Math.sin(ry) * 2.2;

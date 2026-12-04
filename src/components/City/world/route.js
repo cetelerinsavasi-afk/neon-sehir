@@ -350,7 +350,7 @@ function naturalH0(x, z) {
     if (z > 107.5) return Math.max(-6, -3 - (z - 104) * 0.2);
     // v239: şehrin içinde dış arazi organik zeminin 0,4 m altında: yakında şehrin kendi (ayrıntılı) zemini örter,
     // uzakta (ayrıntılı kareler çizilmezken) şehrin tepeleri / yokuşları bu seyrek araziyle görünür
-    if (CITY_EDGE) return edgeAt(x, z) - 0.4;
+    if (CITY_EDGE) return edgeAt(x, z) - 1.2; // v239: 1,2 m (0,4'te 8 m'lik seyrek arazi çukurlarda organik zeminin üstüne çıkıyordu — durak 5'te kum)
     return -0.5;
   }
   const amp = ss(0, 260, dc);

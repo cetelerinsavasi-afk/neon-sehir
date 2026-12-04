@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BOUNDS, COAST_Z } from '../cityPlan.js';
-import { buildOrganicCity, surfaceAt as orgSurface } from '../organik/cityOrganic.js'; // v239: organik şehir
+import { buildOrganicCity, surfaceAt as orgSurface, lotFloorAt } from '../organik/cityOrganic.js'; // v239: organik şehir
 import { VENUE_BUILDERS, ROOM as VROOM, stripVenueInt } from './venues.js';
 import { Kit, M } from '../kit.js';
 import { buildSea } from '../areas.js';
@@ -115,7 +115,7 @@ function patchCity(city) {
     const rot = l.face === 'e' || l.face === 'w';
     const mg = l.type === 'belediye' ? 2 : 6; // v219: belediye kanatlarıyla lotu doldurur
     // v239: organik şehirde parselin ölçüsü mekânın kendi ölçüsü (pay yok), açısı serbest, zemini yüksek olabilir
-    const sz = l.org ? { w: l.lot.w, d: l.lot.d } : { w: (rot ? l.bd : l.bw) - mg, d: (rot ? l.bw : l.bd) - mg };
+    const sz = l.org ? { ...l.lot } : { w: (rot ? l.bd : l.bw) - mg, d: (rot ? l.bw : l.bd) - mg };
     const v = VENUE_BUILDERS[l.type](sz);
     v.rebuild = () => VENUE_BUILDERS[l.type](sz); // v157.2: iç mekân yeniden kurulumu
     if (v.ml) v.rebuild = null; // v196: evin katları kalıcı (eşyalar setHome ile değişir)
@@ -1362,7 +1362,10 @@ export function finishCityWorld(W, scene) {
       // v239: organik şehir — mekân odası (parselin zemini + döşeme), yoksa yol / kaldırım / parsel / arazi yüzeyi
       const v = inVenueRoom(x, z);
       if (v) return (v.y0 || 0) + 0.16;
-      return orgSurface(x, z);
+      const sf = orgSurface(x, z);
+      const lf = lotFloorAt(x, z);
+      // parsel döşemesi (merdiven / yürüme yolu daha yüksekse o)
+      return lf != null && lf > sf - 0.05 && lf < sf + 0.8 ? lf : sf;
     }
     if (onLot(x, z) || x < COAST_X) return inVenueRoom(x, z) ? 0.16 : 0.13;
     return 0;
@@ -1393,6 +1396,12 @@ export function finishCityWorld(W, scene) {
     W.doorObjs.push({ ctl: o.userData.ctl, x: p.x, z: p.z });
   });
   venues.forEach(addDoors);
+  // v239: mekân olmayan dükkânların otomatik kapıları (motor galerisi)
+  city.kits.forEach((k) => k.group.traverse((o) => {
+    if (!o.userData?.autoDoor || !o.userData.ctl?.tick) return;
+    const p = o.getWorldPosition(new V());
+    W.doorObjs.push({ ctl: o.userData.ctl, x: p.x, z: p.z });
+  }));
   W.garages = [];
   const addGarage = (v) => {
     if (!v.garage) return;

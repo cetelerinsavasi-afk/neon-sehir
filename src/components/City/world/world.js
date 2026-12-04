@@ -3,7 +3,9 @@
 // =============================================================================
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { floorMat } from '../kit.js';
+import { floorMat, GRASS_REP } from '../kit.js';
+import { grassTexture } from '../organik/trees.js'; // v239: dış dünyanın çimi şehrinkiyle aynı
+import { asphaltMaterial } from '../organik/textures3.js'; // v239: şehir ↔ otoyol asfalt geçişi
 import { R, TAGS, LEN, frameAt, nearest, terrainH, naturalH, inTunnel, onBridge, ROAD_HALF, RAIL, TERRAIN, LAKE, RIVER, CITY_RECT, inTownRect, fbm, CITY_EXIT_X, shoreX, desertK, DESERT } from './route.js';
 import { BEACH_RECT } from '../coast.js';
 // tünelin ötesindeki soğuk bölge (0…1)
@@ -201,17 +203,21 @@ function mats() {
   // v177 — çöl zemini: rüzgâr kum dalgacıkları + kum taneleri (köşe başına aSand ağırlığıyla karışır).
   // İki ölçekte (16 m ve 53 m, döndürülmüş) örneklenir → tekrar eden desen görünmez.
   const sandMap = canvasTexture(512, 512, sandTexture);
+  const grassMap = grassTexture();
   MAT.terrain.onBeforeCompile = (sh) => {
     sh.uniforms.sandMap = { value: sandMap };
+    sh.uniforms.grassMap = { value: grassMap };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aSand;\nvarying float vSand;\nvarying vec2 vWXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = aSand;\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      .replace('#include <common>', '#include <common>\nattribute float aSand;\nattribute float aGrass;\nvarying float vSand;\nvarying float vGrass;\nvarying vec2 vWXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = aSand;\nvGrass = aGrass;\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D sandMap;\nvarying float vSand;\nvarying vec2 vWXZ;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D sandMap;\nuniform sampler2D grassMap;\nvarying float vSand;\nvarying float vGrass;\nvarying vec2 vWXZ;')
       .replace(
         '#include <map_fragment>',
         `#ifdef USE_MAP
   vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+  // v239: çimenlik yerlerde organik şehrin çim dokusu (renk köşe renginde ~1)
+  if (vGrass > 0.01) sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, texture2D( grassMap, vWXZ / ${GRASS_REP.toFixed(1)} ).rgb, clamp(vGrass, 0.0, 1.0) );
   if (vSand > 0.01) {
     vec3 s1 = texture2D( sandMap, vWXZ / 16.0 ).rgb;
     vec3 s2 = texture2D( sandMap, mat2(0.8, -0.6, 0.6, 0.8) * vWXZ / 53.0 ).rgb;
@@ -221,7 +227,7 @@ function mats() {
 #endif`
       );
   };
-  MAT.terrain.customProgramCacheKey = () => 'terrain_sand_v177';
+  MAT.terrain.customProgramCacheKey = () => 'terrain_sand_v239';
   return MAT;
 }
 
@@ -242,6 +248,8 @@ export function buildTerrain(cell = 8, { carve = null } = {}) {
   const pos = new Float32Array(nx * nz * 3);
   const col = new Float32Array(nx * nz * 3);
   const sandW = new Float32Array(nx * nz); // v177: çöl dokusu ağırlığı
+  const grassW = new Float32Array(nx * nz); // v239: yeni çim dokusu ağırlığı
+  const gTint = new THREE.Color();
   const uv = new Float32Array(nx * nz * 2);
   const c = new THREE.Color();
   const grass = new THREE.Color('#5f8f3a');
@@ -272,33 +280,48 @@ export function buildTerrain(cell = 8, { carve = null } = {}) {
       const slope = Math.hypot(hx, hz);
       const nv = fbm(x / 70, z / 70, 3);
       c.copy(grass).lerp(dry, Math.max(0, nv) * 0.9).lerp(forest, Math.max(0, -nv) * 0.9);
-      if (h > 95) c.lerp(rock, Math.min(1, (h - 95) / 40) * 0.6);
-      c.lerp(rock, Math.min(1, Math.max(0, (slope - 0.45) / 0.35)));
-      if (h > 150) c.lerp(snow, Math.min(1, (h - 150) / 25) * (slope < 0.9 ? 1 : 0.4));
+      let gw = 1;
+      const L = (col2, t) => {
+        const tt = Math.max(0, Math.min(1, t));
+        c.lerp(col2, tt);
+        gw *= 1 - tt;
+      };
+      if (h > 95) L(rock, Math.min(1, (h - 95) / 40) * 0.6);
+      L(rock, Math.min(1, Math.max(0, (slope - 0.45) / 0.35)));
+      if (h > 150) L(snow, Math.min(1, (h - 150) / 25) * (slope < 0.9 ? 1 : 0.4));
       // v155: Kartal Tüneli'nin ötesi (kuzey) daha soğuk — kırağılı çimen, alçalan kar çizgisi
       const sn = snowK(x, z);
       if (sn > 0) {
-        c.lerp(frost, sn * 0.7);
+        L(frost, sn * 0.7);
         const line = 140 - 112 * sn + fbm(x / 90, z / 90, 3) * 10;
-        if (h > line) c.lerp(snow, Math.min(1, (h - line) / 10) * (slope < 1.1 ? 0.95 : 0.45) * sn);
+        if (h > line) L(snow, Math.min(1, (h - line) / 10) * (slope < 1.1 ? 0.95 : 0.45) * sn);
         // zemin de karlı: geniş kar örtüsü, arada koyu yeşil çimen lekeleri
         const patch = Math.max(0, Math.min(1, 0.7 + fbm(x / 38, z / 38, 3) * 1.3));
-        c.lerp(snow, sn * patch * (slope < 1.1 ? 0.9 : 0.45));
+        L(snow, sn * patch * (slope < 1.1 ? 0.9 : 0.45));
       }
       const dk = desertK(x, z);
       if (dk > 0) {
         const rip = 0.5 + 0.5 * Math.sin((x * 0.55 + z * 0.85) / 7 + fbm(x / 40, z / 40, 2) * 4);
         dune.copy(dSand).lerp(dDark, rip * 0.45 + Math.max(0, fbm(x / 25, z / 25, 2)) * 0.25);
-        c.lerp(dune, dk * (slope < 0.9 ? 0.95 : 0.6));
+        L(dune, dk * (slope < 0.9 ? 0.95 : 0.6));
         sandW[k] = dk * (slope < 0.9 ? 1 : 0.55);
       }
       const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
-      if (dl < LAKE.r * 1.35 && h < LAKE.y + 2.2) c.lerp(sand, 0.85);
-      if (h < RIVER.y + 3) c.lerp(sand, 0.6);
-      if (z > 70 && h < 1.5) c.lerp(sand, 0.9);
-      if (x < shoreX(z) + 24 && h < 2.5) c.lerp(sand, 0.85);
+      if (dl < LAKE.r * 1.35 && h < LAKE.y + 2.2) L(sand, 0.85);
+      if (h < RIVER.y + 3) L(sand, 0.6);
+      const inCity = x > CITY_RECT.x0 && x < CITY_RECT.x1 && z > CITY_RECT.z0 && z < CITY_RECT.z1; // v239: şehrin altında kum yok
+      if (z > 70 && h < 1.5 && !inCity) L(sand, 0.9);
+      if (x < shoreX(z) + 24 && h < 2.5) L(sand, 0.85);
       const n = nearest(x, z);
-      if (n && n.dist < ROAD_HALF + 4 && !inTunnel(n.s) && !onBridge(n.s)) c.lerp(dirt, 0.45 * Math.min(1, 1 - (n.dist - ROAD_HALF) / 4));
+      if (n && n.dist < ROAD_HALF + 4 && !inTunnel(n.s) && !onBridge(n.s)) L(dirt, 0.45 * Math.min(1, 1 - (n.dist - ROAD_HALF) / 4));
+      // v239: çimenlik kısım organik şehrin çim tonuna (dokusu shader'da)
+      if (gw > 0.01) {
+        const n1 = Math.sin(x * 0.045 + Math.cos(z * 0.031) * 2) * 0.5 + Math.sin(z * 0.052 - x * 0.013) * 0.5;
+        const dr = Math.max(0, n1) * 0.35 + Math.max(0, nv) * 0.25;
+        gTint.setRGB(1 + dr * 0.35, 1 + dr * 0.12, 0.95 - dr * 0.1 - Math.max(0, -nv) * 0.15);
+        c.lerp(gTint, gw);
+      }
+      grassW[k] = gw;
       col[k * 3] = c.r;
       col[k * 3 + 1] = c.g;
       col[k * 3 + 2] = c.b;
@@ -330,6 +353,7 @@ export function buildTerrain(cell = 8, { carve = null } = {}) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.setAttribute('aSand', new THREE.BufferAttribute(sandW, 1));
+  g.setAttribute('aGrass', new THREE.BufferAttribute(grassW, 1));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
@@ -430,8 +454,38 @@ export function buildRoad(group, { gaps = [] } = {}) {
   // virajlarda (serpantin) sürekli orta çizgi
   const sVir0 = TAGS.viraj + 40;
   const sVir1 = TAGS.tunelA - 30;
-  ranges(S_EXIT - 6, LEN, [[sVir0, sVir1]]).forEach(([a, b]) => group.add(mesh(sweep(a, b, roadP, { yOff: 0.06 }), m.road, false, true)));
+  // v239: otoyol şehir asfaltının bittiği yerden başlar (eskiden 6 m önce başlıyordu → organik kavşakta otoyol
+  // dokusu şehir asfaltının üstüne çıkıyordu)
+  const sRoad0 = S_EXIT + Math.max(0, CITY_EXIT_X - 0.2 - frameAt(S_EXIT).x);
+  ranges(sRoad0, LEN, [[sVir0, sVir1]]).forEach(([a, b]) => group.add(mesh(sweep(a, b, roadP, { yOff: 0.06 }), m.road, false, true)));
   group.add(mesh(sweep(sVir0, sVir1, roadP, { yOff: 0.06 }), m.roadSolid, false, true));
+  // v239 — şehir ↔ otoyol geçişi: şehrin asfaltı otoyolun ilk 18 m'sine yavaşça karışır (eskiden düz bir çizgide
+  // doku / renk birden değişiyordu)
+  {
+    const s0 = S_EXIT + Math.max(0, CITY_EXIT_X + 0.3 - frameAt(S_EXIT).x);
+    const L = 18;
+    const g = sweep(s0, s0 + L, [[-hw - 0.2, 0], [-hw / 2, 0], [0, 0], [hw / 2, 0], [hw + 0.2, 0]], { yOff: 0.075, step: 1 });
+    const p = g.getAttribute('position');
+    const uvA = g.getAttribute('uv');
+    const am = asphaltMaterial();
+    const rep = am.userData.rep || 4;
+    const col = new Float32Array(p.count * 4);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i);
+      const z = p.getZ(i);
+      uvA.setXY(i, x / rep, z / rep);
+      const t = Math.max(0, Math.min(1, (x - CITY_EXIT_X - 0.3) / L));
+      const a = 1 - t * t * (3 - 2 * t);
+      col.set([1, 1, 1, a], i * 4);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 4));
+    Object.assign(am, { transparent: true, vertexColors: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const fm = new THREE.Mesh(g, am);
+    fm.receiveShadow = true;
+    fm.renderOrder = 1;
+    fm.name = 'otoyol_gecis';
+    group.add(fm);
+  }
   // banket / şev (köprü ve tünel dışında)
   const off = ranges(S_EXIT, LEN - 2, [[TAGS.tunelA + 1, TAGS.tunelB - 1], [TAGS.kopruA, TAGS.kopruB]]);
   off.forEach(([a, b]) => {

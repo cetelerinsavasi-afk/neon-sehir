@@ -240,7 +240,9 @@ export function makeTree(kind, R, s = 1) {
 }
 
 // --- gerçekçi çim dokusu (çok tonlu, ot çizgili) ------------------------------------------------
+let GRASS_TEX = null;
 export function grassTexture() {
+  if (GRASS_TEX) return GRASS_TEX; // v239: tek doku (şehir + dış dünya + çim zeminler paylaşır)
   const S = 512;
   const c = document.createElement('canvas');
   c.width = c.height = S;
@@ -279,5 +281,6 @@ export function grassTexture() {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
+  GRASS_TEX = t;
   return t;
 }

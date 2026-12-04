@@ -10,9 +10,9 @@ import { glassMat, clearGlass } from './textures3.js';
 const PI = Math.PI;
 const Y = 0.14;
 export const ROTORS = []; // döner kapılar (app.js döndürür)
-const glow = (c, k = 1.6) => M(c, 0.4, 0, { emissive: c, emissiveIntensity: k });
-const sign = (kit, key, text, h, x, y, z, ry, o = {}) => kit.sign(key, text, h, x, y, z, ry, { font: '900 110px Arial, sans-serif', light: false, ...o });
-function colonnade(kit, x0, x1, z, n, h, r, mat) {
+export const glow = (c, k = 1.6) => M(c, 0.4, 0, { emissive: c, emissiveIntensity: k });
+export const sign = (kit, key, text, h, x, y, z, ry, o = {}) => kit.sign(key, text, h, x, y, z, ry, { font: '900 110px Arial, sans-serif', light: false, ...o });
+export function colonnade(kit, x0, x1, z, n, h, r, mat) {
   for (let i = 0; i < n; i++) {
     const x = x0 + ((x1 - x0) * i) / (n - 1);
     kit.cyl(r * 1.25, r * 1.3, 0.35, mat, x, Y, z, 16);
@@ -21,7 +21,7 @@ function colonnade(kit, x0, x1, z, n, h, r, mat) {
     kit.solid(x, z, r, r);
   }
 }
-function windowsRow(kit, x0, x1, n, y, z, w, h, ry = 0, { arch = false, frame = '#f4efe6', tint = '#5f86a3' } = {}) {
+export function windowsRow(kit, x0, x1, n, y, z, w, h, ry = 0, { arch = false, frame = '#f4efe6', tint = '#5f86a3' } = {}) {
   const gl = glassMat(tint), fr = M(frame, 0.6);
   for (let i = 0; i < n; i++) {
     const x = x0 + ((x1 - x0) * (i + 0.5)) / n;
@@ -148,7 +148,7 @@ export function buildBelediyeExt(kit, lot) {
 // Kare harim + sekizgen kasnak + ana kubbe, köşelerde ağırlık kuleleri, sivri kemerli pencereler (taş çerçeveli,
 // duvardan birkaç cm önde → titreme yok), sütunlu 5 kubbeli son cemaat yeri, sivri kemerli taç kapı,
 // iki şerefeli iki minare (kurşun külah + alem). Abdest yeri yok.
-function pointedArch(w, h) {
+export function pointedArch(w, h) {
   const s = new THREE.Shape();
   s.moveTo(-w / 2, 0);
   s.lineTo(w / 2, 0);

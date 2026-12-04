@@ -176,7 +176,8 @@ const STUDIO_NAMES = { resim: ['RESİM ATÖLYESİ', '#ffffff', '#7a2ad0'], muzik
 // game: oyun modu — girilebilir mekânlar (VENUE_BUILDERS) burada KURULMAZ: parselde boş bir yer tutucu kit
 // bırakılır, mekânı outerWorld › patchCity içiyle birlikte kurar (iç mekân, kapı, yeniden kurulum aynı kalır)
 // ve kurduktan sonra l.afterVenue(v) ile prototipin düzeltmeleri (ev bahçesi, liman, büyük benzinlik) uygulanır.
-// Mekânların dış görünüşü oyundaki gibi kalır (prototipin yeni cepheleri sadece önizlemede).
+// v239: casino, belediye, camii, karakol, netkafe, spor, banka, haber oyunda da prototipin yeni cephesiyle
+// (organik/venueSkins.js — iç mekân ve kapı oyunun).
 let GAME = false;
 export function buildWorld({ game = false } = {}) {
   GAME = game;
@@ -451,7 +452,7 @@ export function buildWorld({ game = false } = {}) {
           const info = def.build(kit, lot) || {};
           door = info.door || null;
           if (l.type === 'otopark2') fixOtopark(kit, l);
-          if (l.type === 'stadyum' && !game) buildStadiumShell(kit, lot); // v7: içi oyunun stadyumu, dışı yeni kabuk (oyunda: oyunun cephesi)
+          if (l.type === 'stadyum') buildStadiumShell(kit, lot); // v7: içi oyunun stadyumu, dışı yeni kabuk (v239: oyunda da)
           l.info = info;
           if (l.type === 'park') fixPark(kit, l);
         } else if (game && (SHOPAPT[l.type] || l.type === 'shops2')) {
@@ -500,6 +501,7 @@ export function buildWorld({ game = false } = {}) {
     k.group.rotation.y = (v.r * PI) / 4;
     host.host.add(k.group);
     try {
+      if (game) k.pool = () => null; // v239: yerdeki ışık lekesi eğimli meydanda ayrı bir kare gibi duruyordu (dondurmacı)
       B.buildVendor(k, v.key, VENUES[v.key], { compact: Boolean(v.compact), along: Boolean(v.along) });
       if (game) k.label(VENUES[v.key].name.toUpperCase(), 0, 4.2, 0, 'vendor');
     } catch (e) {
@@ -660,18 +662,34 @@ function buildRoadSurface(group, game = false) {
   const done = new Uint8Array(W * GRID.H);
   if (game) {
     // yolun derin içi (3×3 köşenin hepsi asfaltın en az 0,4 m içinde): 2 m'lik kare, iki üçgen
+    const isDeep = (i, j) => {
+      if (i < 0 || j < 0 || i + 2 >= W || j + 2 >= GRID.H) return false;
+      if (GRID.x0 + i * GRID.res >= BOUNDS.x1 + 0.5) return false;
+      for (let dj = 0; dj <= 2; dj++) for (let di = 0; di <= 2; di++) if (FA[(j + dj) * W + i + di] > -0.4) return false;
+      return true;
+    };
     for (let j = 0; j + 2 < GRID.H; j += 2) for (let i = 0; i + 2 < W; i += 2) {
-      let deep = true;
-      for (let dj = 0; dj <= 2 && deep; dj++) for (let di = 0; di <= 2; di++) if (FA[(j + dj) * W + i + di] > -0.4) {
-        deep = false;
-        break;
-      }
-      if (!deep) continue;
+      if (!isDeep(i, j)) continue;
       const x0 = GRID.x0 + i * GRID.res, z0 = GRID.z0 + j * GRID.res;
-      if (x0 >= BOUNDS.x1 + 0.5) continue;
       const P = (x, z) => ({ x, z });
-      pushTri(A, P(x0, z0), P(x0 + 2, z0), P(x0 + 2, z0 + 2), ASPH_Y, arep);
-      pushTri(A, P(x0, z0), P(x0 + 2, z0 + 2), P(x0, z0 + 2), ASPH_Y, arep);
+      // v239: komşusu 1 m'lik hücre olan kenarda orta nokta da köşe olur (T-birleşimi → asfaltta ince yarık /
+      // pırıltı vardı). Komşuların hepsi derinse iki üçgen, değilse merkezden yelpaze.
+      const nS = !isDeep(i, j - 2), nE = !isDeep(i + 2, j), nN = !isDeep(i, j + 2), nW = !isDeep(i - 2, j);
+      if (!nS && !nE && !nN && !nW) {
+        pushTri(A, P(x0, z0), P(x0 + 2, z0), P(x0 + 2, z0 + 2), ASPH_Y, arep);
+        pushTri(A, P(x0, z0), P(x0 + 2, z0 + 2), P(x0, z0 + 2), ASPH_Y, arep);
+      } else {
+        const ring = [P(x0, z0)];
+        if (nS) ring.push(P(x0 + 1, z0));
+        ring.push(P(x0 + 2, z0));
+        if (nE) ring.push(P(x0 + 2, z0 + 1));
+        ring.push(P(x0 + 2, z0 + 2));
+        if (nN) ring.push(P(x0 + 1, z0 + 2));
+        ring.push(P(x0, z0 + 2));
+        if (nW) ring.push(P(x0, z0 + 1));
+        const c = P(x0 + 1, z0 + 1);
+        for (let n = 0; n < ring.length; n++) pushTri(A, c, ring[n], ring[(n + 1) % ring.length], ASPH_Y, arep);
+      }
       done[j * W + i] = done[j * W + i + 1] = done[(j + 1) * W + i] = done[(j + 1) * W + i + 1] = 1;
     }
   }
@@ -859,9 +877,9 @@ function terrainMaterial(rep) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D paveMap;\nuniform sampler2D betonMap;\nuniform vec2 reps;\nvarying vec2 vPave;\nvarying vec2 vUvT;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-        vec3 pv = texture2D(paveMap, vUvT * reps.x).rgb * vec3(0.93, 0.9, 0.85);
+        vec3 pv = texture2D(paveMap, vUvT * reps.x).rgb;
         vec3 bt = texture2D(betonMap, vUvT * reps.y).rgb * 0.92;
-        float wp = smoothstep(0.25, 0.75, vPave.x);
+        float wp = smoothstep(0.42, 0.58, vPave.x); // v239: keskin kenar (yarı karışım kum gibi görünüyordu)
         float wb = smoothstep(0.2, 0.6, vPave.y);
         diffuseColor.rgb = mix(diffuseColor.rgb, pv, wp);
         diffuseColor.rgb = mix(diffuseColor.rgb, bt, wb);`);

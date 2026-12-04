@@ -3,6 +3,7 @@
 // Cep (pad) yerel ekseni: +x yoldan dışarı, z yol boyunca. Sağ (+1) = Neon Şehir → Kervankent
 // gidiş şeridinin yanı; sol (−1) = dönüş şeridinin yanı.
 // =============================================================================
+import { cityEdgeH } from '../organik/edge.js'; // v239
 import { frameAt, ROAD_HALF, RIVER, riverMeander, naturalH } from './route.js';
 import { PIST_AREAS, PIST_ROAD } from './pistPlan.js'; // v219: Neon Şehir Pisti
 
@@ -543,7 +544,11 @@ export function geo() {
     const S = [0];
     let L = 0;
     for (let i = 1; i < pts.length; i++) S.push((L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])));
-    const br = { key: 'cete_yol', kind: 'cakil', pts, ys: pts.map(() => 0.02), S, L, x0: 195, x1: 268, z0: 22, z1: 68 };
+    // v239: organik şehrin doğu kenarı ~3 m yüksekte — yol şehrin zemininden başlayıp 45 m'de hurdalığa iner
+    // (eskiden 0'da başlıyordu → geçitte 3 m'lik basamak, karargahlara geçilemiyordu)
+    const e0 = Math.max(0, cityEdgeH(203.4, 60) - 0.02);
+    const sm = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+    const br = { key: 'cete_yol', kind: 'cakil', pts, ys: S.map((s0) => 0.02 + e0 * (1 - sm((s0 - 2) / 45))), S, L, x0: 195, x1: 268, z0: 22, z1: 68 };
     hashBranch(br);
     branches.push(br);
   }

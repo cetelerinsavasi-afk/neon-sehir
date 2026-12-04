@@ -1089,7 +1089,16 @@ export function motoShowroom(kit, { x, zf, w, inside }) {
   }
   // camlı cephe: yere kadar cam, ince kayıtlar, ortada cam kapı
   const frame = M('#1a1c22', 0.35, 0.7);
-  kit.mesh(new THREE.PlaneGeometry(w, SHOW_H), GLASS(), x, SHOW_H / 2, zf + 0.03, 0, { cast: false });
+  // v239: kapı boşluğu camsız; kapı market kapısı gibi yaklaşınca açılır (eskiden camın içinden geçiliyordu)
+  for (const sx of [-1, 1]) kit.mesh(new THREE.PlaneGeometry(hw - 0.7, SHOW_H), GLASS(), x + sx * (hw + 0.7) / 2, SHOW_H / 2, zf + 0.03, 0, { cast: false });
+  kit.mesh(new THREE.PlaneGeometry(1.4, SHOW_H - 2.35), GLASS(), x, (SHOW_H + 2.35) / 2, zf + 0.03, 0, { cast: false });
+  const door = kit.item('door_salon', x, zf + 0.04, 0, 0, { solid: false, y: 0.02 });
+  if (door) {
+    door.traverse((o) => {
+      if (o.userData.doorVoid) o.visible = false;
+    });
+    door.userData.autoDoor = true;
+  }
   for (const fx of [-hw, -hw / 2, -0.7, 0.7, hw / 2, hw]) kit.box(0.1, SHOW_H, 0.1, frame, x + fx, 0, zf + 0.05);
   kit.box(w + 0.1, 0.12, 0.12, frame, x, SHOW_H - 0.06, zf + 0.05);
   kit.box(1.4, 0.08, 0.1, frame, x, 2.35, zf + 0.06, { cast: false });

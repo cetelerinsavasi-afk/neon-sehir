@@ -34,7 +34,13 @@ function smoothNoise(S, R, oct = 4) {
   }
   return out;
 }
+let ASPH_TEX = null;
 export function asphaltTextures() {
+  if (ASPH_TEX) return ASPH_TEX; // v239: tek doku (şehir + otoyol geçişi)
+  ASPH_TEX = asphaltTextures0();
+  return ASPH_TEX;
+}
+function asphaltTextures0() {
   const S = 512;
   const c = document.createElement('canvas');
   c.width = c.height = S;

@@ -1221,7 +1221,7 @@ export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 
   const city = W.city;
   // v151: tribünde ayakta duranın yüzü sahaya dönük (kamera arkadaysa ense görünür)
   const standLot = city.lots.find((l) => l.type === 'stadyum');
-  const standsYaw = (x, z) => (standLot && heightAt(x, z) != null ? Math.atan2(standLot.mx - x, standLot.mz - z) : null);
+  const standsYaw = (x, z) => (standLot && standsAt(x, z) ? Math.atan2(standLot.mx - x, standLot.mz - z) : null);
   city.kits.forEach((k) => {
     if (k.__cut) return; // v157: yerine girilebilir mekân kurulan lotun eski cephesi
     if (!k.group.parent) scene.add(k.group);
@@ -1300,7 +1300,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     (k.heights || []).forEach((h) => {
       const p = h.o.getWorldPosition(new V());
       const yw = yawOf(h.o.matrixWorld);
-      heights.push({ x: p.x, z: p.z, r2: h.r * h.r, c: Math.cos(yw), s: Math.sin(yw), fn: h.fn });
+      heights.push({ x: p.x, z: p.z, y0: p.y, stands: Boolean(h.stands), r2: h.r * h.r, c: Math.cos(yw), s: Math.sin(yw), fn: h.fn }); // v239: y0 — kitin zemini (organik şehirde yüksek parsel)
     });
     (k.areas || []).forEach((a) => {
       const p = a.o.getWorldPosition(new V());
@@ -3008,13 +3008,24 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     return 0;
   }
   // v149 — basamaklı zemin (stadyum tribünü): yerel koordinata çevrilip kitin fonksiyonuna sorulur
+  // v239: sadece tribün (belediye basamağı / çardak tabanı tribün sayılmaz: yön ve kamera değişmesin)
+  function standsAt(x, z) {
+    for (const h of heights) {
+      if (!h.stands) continue;
+      const dx = x - h.x;
+      const dz = z - h.z;
+      if (dx * dx + dz * dz > h.r2) continue;
+      if (h.fn(h.c * dx - h.s * dz, h.s * dx + h.c * dz) != null) return true;
+    }
+    return false;
+  }
   function heightAt(x, z) {
     for (const h of heights) {
       const dx = x - h.x;
       const dz = z - h.z;
       if (dx * dx + dz * dz > h.r2) continue;
       const y = h.fn(h.c * dx - h.s * dz, h.s * dx + h.c * dz);
-      if (y != null) return y;
+      if (y != null) return y + h.y0;
     }
     return null;
   }
@@ -4338,6 +4349,15 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       }
       return null;
     }
+    // v239: organik şehir — kıvrımlı yolların şeritleri (ızgara yok)
+    if (city.laneCands) {
+      for (const c of city.laneCands(x, z).slice(0, 40)) {
+        if (c.z > COAST_Z - 2) continue;
+        const ok = carCircles(c.x, c.z, c.yaw, { v: myCar.v }).every(([qx, qz]) => !blockedAt(qx, qz, 1.0) && !carBlockedAt(qx, qz, 0.8)) && !carCircles(c.x, c.z, c.yaw, { v: myCar.v }).some(([qx, qz]) => (qx - self.x) ** 2 + (qz - self.z) ** 2 < (myCar.v.halfW + 1.1) ** 2);
+        if (ok) return { x: c.x, z: c.z, yaw: c.yaw };
+      }
+      return null;
+    }
     const cands = [];
     city.roadsX.forEach((zr) => {
       cands.push({ x, z: zr + 2.1, yaw: Math.PI / 2 }, { x, z: zr - 2.1, yaw: -Math.PI / 2 });
@@ -5453,7 +5473,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         camGlide = null;
         // v149: tribünde aşağıya (sahaya) da bakılabilsin
         // v225: yukarı da bakılabilsin (helikopter, jetpack, uçan kaykay…): -0,2'nin altı = kamera yerinde kalır, bakış yukarı döner
-        self.camPitch = clamp(self.camPitch + dy * 0.004, heightAt(self.x, self.z) == null ? -0.2 - LOOK_UP_MAX : -0.55, 1.2);
+        self.camPitch = clamp(self.camPitch + dy * 0.004, !standsAt(self.x, self.z) ? -0.2 - LOOK_UP_MAX : -0.55, 1.2);
       }
     }
   }
@@ -6451,7 +6471,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     eyeSm = first || eyeSm == null ? eyeRaw : eyeSm + (eyeRaw - eyeSm) * Math.min(1, dt * 6);
     const eyeY = eyeSm;
     // v149 — tribündeyken: omuz üstü yakın kamera, ilk çıkışta sahaya döner
-    const inStands = !driving && heightAt(self.x, self.z) != null;
+    const inStands = !driving && standsAt(self.x, self.z);
     if (inStands && !wasInStands && !self.seat) {
       const st = city.lots.find((l) => l.type === 'stadyum');
       if (st) glideCam(Math.atan2(self.x - st.mx, self.z - st.mz), 0.3);
@@ -7745,7 +7765,19 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     const fb = stadium?.snap?.() || null;
     // bindiğim araç listenin başına (8 sınırında düşmesin)
     if (rideOwner) cars.sort((a, b) => (b.o === rideOwner) - (a.o === rideOwner));
-    return { cam, people, cars: cars.slice(0, 8), tod, ...(fb ? { fb } : {}) };
+    // v239: sonlu olmayan sayı (NaN / Infinity) sunucuya gönderilemez ("data cannot be encoded in JSON: NaN") —
+    // tek bir bozuk alan bütün fotoğrafı düşürmesin: 0'a çekilir
+    const fin = (o) => {
+      if (typeof o === 'number') return Number.isFinite(o) ? o : 0;
+      if (Array.isArray(o)) return o.map(fin);
+      if (o && typeof o === 'object') {
+        const out = {};
+        for (const k in o) out[k] = fin(o[k]);
+        return out;
+      }
+      return o;
+    };
+    return fin({ cam, people, cars: cars.slice(0, 8), tod, ...(fb ? { fb } : {}) });
   }
   function drawShotLabels(ctx, W, H, s, list) {
     const font = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -9411,6 +9443,8 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     stats: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles }),
     // v154 — tanı (sadece geliştirme): en yakın koltuklar
     dbgSeats: (n = 4) => (import.meta.env?.DEV ? seats.map((st) => ({ x: +st.x.toFixed(2), y: +st.y.toFixed(2), z: +st.z.toFixed(2), d: +Math.hypot(st.x - self.x, st.z - self.z).toFixed(2) })).sort((a, b) => a.d - b.d).slice(0, n) : []),
+    // v239 — tanı (sadece geliştirme): zemin / ayak / görünen yüzey
+    dbgFeet: (x, z) => (import.meta.env?.DEV ? { g: groundY(x, z), s: standY(x, z), p: surfProbe(x, z, 1e4, -1e4, true, true) } : null),
     // v154 — tanı (sadece geliştirme): uzak arabaların ekrandaki konumu
     // v154 — tanı (sadece geliştirme): arabayı taşı (meslek testleri)
     dbgMoveCar: (x, z, yaw) => {

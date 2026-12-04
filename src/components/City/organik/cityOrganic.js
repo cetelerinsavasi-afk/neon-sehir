@@ -14,8 +14,72 @@ import * as THREE from 'three';
 import { Kit, M } from '../kit.js';
 import { LOT_TYPES } from '../cityPlan.js';
 import { VENUE_BUILDERS } from '../world/venues.js';
+import { VENUE_SKINS } from './venueSkins.js'; // v239: prototipin yeni dış cepheleri
 import { buildWorld, surfaceAt, groundAt, ALL_LOTS } from './world3d.js';
 import { BOUNDS } from './plan.js';
+import { RD, nearRoads } from './terrain.js';
+
+// v239 — parselin döşemesi (parsel zemini + 0,14): yokuşta parselin ön kenarı kaldırımdan yüksekte kalıyordu,
+// zemin ızgarası (2 m) kenarı yumuşattığı için dükkân önlerinde ayak gömülüyordu. Döşemesi düz olmayan / kendi
+// zemini olan parseller hariç.
+const FLOOR_SKIP = new Set(['park', 'aktivite', 'stadyum', 'ev', 'liman', 'marina', 'konteyner', 'benzinlik', 'otogar', 'otopark2', 'sanayi', 'pazar']);
+let LOT_HASH = null;
+function lotHash() {
+  if (LOT_HASH) return LOT_HASH;
+  LOT_HASH = new Map();
+  ALL_LOTS.forEach((l) => {
+    if (FLOOR_SKIP.has(l.type) || l.pad == null) return;
+    const a = (l.face * Math.PI) / 180;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const r = Math.hypot(l.w, l.d) / 2;
+    const q = { l, c, s, hw: l.w / 2 - 0.05, hd: l.d / 2 - 0.05 };
+    for (let i = Math.floor((l.x - r) / 16); i <= Math.floor((l.x + r) / 16); i++) {
+      for (let j = Math.floor((l.z - r) / 16); j <= Math.floor((l.z + r) / 16); j++) {
+        const k = i * 4096 + j;
+        if (!LOT_HASH.has(k)) LOT_HASH.set(k, []);
+        LOT_HASH.get(k).push(q);
+      }
+    }
+  });
+  return LOT_HASH;
+}
+export function lotFloorAt(x, z) {
+  const a = lotHash().get(Math.floor(x / 16) * 4096 + Math.floor(z / 16));
+  if (!a) return null;
+  for (const q of a) {
+    const dx = x - q.l.x;
+    const dz = z - q.l.z;
+    // parsel yereli (kit.group.rotation.y = face): x' = dx·cos − dz·sin, z' = dx·sin + dz·cos
+    const lx = dx * q.c - dz * q.s;
+    const lz = dx * q.s + dz * q.c;
+    if (Math.abs(lx) <= q.hw && Math.abs(lz) <= q.hd) return q.l.pad + 0.14;
+  }
+  return null;
+}
+
+// v239 — aracı çağırınca konacağı şerit adayları (eski ızgara şehirdeki roadsX / roadsZ yerine): en yakın
+// yolların sağ şeridi, gidiş yönüne bakar; yakından uzağa sıralı
+export function laneCands(x, z) {
+  const out = [];
+  nearRoads(x, z, 40).sort((a, b) => a.d - b.d).slice(0, 4).forEach((o) => {
+    const r = RD[o.ri];
+    if (r.id === 'otoyol' || r.walk) return;
+    const off = Math.max(1.6, r.half * 0.5);
+    for (const dk of [0, 4, -4, 8, -8, 12, -12, 16, -16]) {
+      const k = o.k + dk;
+      if (k < 0 || k >= r.pts.length) continue;
+      const p = r.pts[k];
+      const n = Math.hypot(p.dx, p.dz) || 1;
+      const dx = p.dx / n;
+      const dz = p.dz / n;
+      // sağ şerit (sağdan trafik): gidiş yönünün sağı
+      out.push({ x: p.x - dz * off, z: p.z + dx * off, yaw: Math.atan2(dx, dz) });
+      out.push({ x: p.x + dz * off, z: p.z - dx * off, yaw: Math.atan2(-dx, -dz) });
+    }
+  });
+  return out.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+}
 
 export { surfaceAt, groundAt };
 export const ORGANIC = true;
@@ -160,7 +224,7 @@ export function buildOrganicCity() {
     const def = LOT_TYPES[l.type] || null;
     const { bw, bd } = aabb(l);
     const ry = (l.face * PI) / 180;
-    const entry = { type: l.type, kit: l.kit, info: l.info || {}, def, mx: l.x, mz: l.z, bw, bd, ry, face: faceLetter(l.face), lot: { w: l.w, d: l.d }, y: l.pad, org: l, outer: false, afterVenue: l.afterVenue || null };
+    const entry = { type: l.type, kit: l.kit, info: l.info || {}, def, mx: l.x, mz: l.z, bw, bd, ry, face: faceLetter(l.face), lot: { w: l.w, d: l.d, ...(VENUE_SKINS[l.type] ? { skin: VENUE_SKINS[l.type] } : {}) }, y: l.pad, org: l, outer: false, afterVenue: l.afterVenue || null };
     lots.push(entry);
     // girilmeyen ama kapısı olan oyun yapıları (park, stadyum, otopark…): kapı bölgesi (eski planla aynı)
     if (l.venue && def && !VENUE_BUILDERS[l.type] && l.info?.door) {
@@ -183,5 +247,5 @@ export function buildOrganicCity() {
     edge.solid(X1 + 0.3, (z + z2) / 2, 0.3, (z2 - z) / 2);
   }
 
-  return { kits, lots, organic: true, allLots: ALL_LOTS };
+  return { kits, lots, organic: true, allLots: ALL_LOTS, laneCands };
 }

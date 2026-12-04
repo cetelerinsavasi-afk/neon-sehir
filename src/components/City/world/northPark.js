@@ -6,10 +6,17 @@
 // =============================================================================
 import * as THREE from 'three';
 import { Kit, M, glowMat } from '../kit.js';
-import { OUTER, PARK_GATES, BIKE_SHOP } from '../cityLayout.js';
+import { OUTER, BIKE_SHOP } from '../cityLayout.js';
+// v239: organik şehirde parka açılan yerler (şantiye ve benzinlik parselleri kuzey kenara dayanıyor → o
+// kapılar boş çim şeride kaydırıldı: banka caddesinin ucu, çarşı arkası, benzinliğin iki yanı)
+const PARK_GATES = [-60, 20, 134, 195];
 import { buildVehicle } from '../vehicles.js'; // v177: bisikletçinin sergi bisikletleri
 import { shoreX } from '../coastShape.js';
 import { terrainH } from './route.js';
+import { cityEdgeH } from '../organik/edge.js'; // v239
+import { BOUNDS as ORG_B } from '../organik/plan.js';
+const CITY_X0 = ORG_B.x0;
+const CITY_X1 = ORG_B.x1;
 
 const PI = Math.PI;
 const ss = (a, b, x) => {
@@ -92,8 +99,11 @@ function flat(x, z, h) {
   const k = 1 - ss(0, 30, d);
   if (k <= 0 || x < shoreX(z) + 8) return h;
   let out = h * (1 - 0.55 * k);
-  const e = ss(OUTER.z0 - 1, OUTER.z0 - 30, z); // şehir kenarında 0
-  out = out * (1 - k * (1 - e)) + -0.15 * k * (1 - e);
+  // v239: şehrin kenarında organik şehrin zemini (kuzey kenarı 7–11 m'lik plato) — eskiden 0'a çekiliyordu →
+  // şehirle park arasında uçurum vardı, parka geçilemiyordu. 45 m'de yumuşak yokuşla parkın zeminine iner.
+  const e = ss(OUTER.z0 - 1, OUTER.z0 - 45, z);
+  const edge = cityEdgeH(Math.max(CITY_X0, Math.min(CITY_X1, x)), OUTER.z0 + 0.6) - 0.3;
+  out = out * (1 - k * (1 - e)) + edge * k * (1 - e);
   return out;
 }
 let pondLvl = null;

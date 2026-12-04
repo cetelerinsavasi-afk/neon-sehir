@@ -1534,6 +1534,7 @@ export class Avatar3D {
 
     L.forEach((l, i) => {
       l.hip.rotation.x = leg[i].x;
+      l.hip.rotation.z = 0; // v239: kaykay / uçan kaykay duruşu (bacaklar açık) indikten sonra kalmasın
       l.knee.rotation.x = leg[i].k;
     });
     A.forEach((a, i) => {
