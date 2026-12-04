@@ -16,92 +16,17 @@ import { LIMAN_BAY, DEPOTS, HOSPITAL, BUS_STOPS, ROAD_SPOTS, KURYE_PICKUPS, KURY
 import { JOBS, jobDailyOf } from '../../../functions/vehicleKinds.js';
 import { frameAt, LEN, LANE, TOWN, fromTown, toTown, inTownRect, nearest } from './world/route.js';
 import { geo as roadsideGeo, padAt as roadsidePadAt } from './world/roadsideGeo.js';
-import { LAYOUT_LOTS, P, BLOCK, COLS, ROWS, cx, cz, ALLEY_X } from './cityLayout.js';
+import { findPath as orgPath } from './organik/nav.js'; // v239: organik şehrin yol ağı
 
 const STOP_V = 1.4;
 
-// --- v152: YOL BULMA (yol ızgarası üzerinde en kısa yol) — yol çizgisi için --------------
-// v198: ızgara şehrin GERÇEK yollarından (cityLayout) türetilir. Eskiden elle yazılmıştı ve v196'da
-// stadyum (6,3)–(7,4) köşesine taşınınca eski yeri (4,2)–(5,3) kapalı, yeni yeri açık kalmıştı →
-// yol tarifi stadyumun içinden geçiyordu; batıdaki x = −160 (v155'ten beri deniz) da ızgaradaydı,
-// doğu (x = 200) ve kuzey (z = −180) servis yolları eksikti.
-const RX = Array.from({ length: COLS + 3 }, (_, k) => cx(k) - P / 2); // −120 … 200
-const RZ = Array.from({ length: ROWS + 3 }, (_, k) => cz(k - 2) - P / 2); // −180 … 100
-// birden çok hücreyi kaplayan lotlar (park, pist, liman, otogar, stadyum) aradaki yolları kapatır
-const BIG = LAYOUT_LOTS.filter((l) => l.x1 - l.x0 > BLOCK + 1 || l.z1 - l.z0 > BLOCK + 1).map((l) => [l.x0, l.x1, l.z0, l.z1]);
-// v219: dar ara sokaklar (x = −80 pazar sokağı, x = 160 sanayi) araçlara kapalı — iki yanındaki bloklar yolu kaplar
-const alleyClosed = (x, z) => ALLEY_X.some((ax) => Math.abs(x - ax) < 1) && z > RZ[0] + 1 && z < RZ[RZ.length - 1] - 1;
-const coveredRoad = (x, z) => alleyClosed(x, z) || BIG.some(([x0, x1, z0, z1]) => x > x0 + 1 && x < x1 - 1 && z > z0 + 1 && z < z1 - 1);
-const NODES = [];
-RX.forEach((x, i) => RZ.forEach((z, j) => NODES.push({ i, j, x, z, id: i * RZ.length + j })));
-const nodeAt = (i, j) => (i >= 0 && j >= 0 && i < RX.length && j < RZ.length ? NODES[i * RZ.length + j] : null);
-const EDGES = [];
-NODES.forEach((n) => {
-  [[1, 0], [0, 1]].forEach(([di, dj]) => {
-    const m = nodeAt(n.i + di, n.j + dj);
-    if (m && !coveredRoad((n.x + m.x) / 2, (n.z + m.z) / 2)) EDGES.push([n, m]);
-  });
-});
-const ADJ = new Map(NODES.map((n) => [n.id, []]));
-EDGES.forEach(([a, b]) => {
-  const L = Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
-  ADJ.get(a.id).push([b, L]);
-  ADJ.get(b.id).push([a, L]);
-});
-// noktayı en yakın yol kenarına izdüşür
-function snapRoad(p) {
-  let best = null;
-  EDGES.forEach(([a, b]) => {
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
-    const x = a.x + dx * t;
-    const z = a.z + dz * t;
-    const d = Math.hypot(p.x - x, p.z - z);
-    if (!best || d < best.d) best = { a, b, x, z, d };
-  });
-  return best;
-}
+// --- v152 → v239: YOL BULMA — organik şehrin yol ağında en kısa yol (organik/nav.js, Dijkstra; 2 m'lik
+// düğümler, kavşaklar asfaltların üst üste geldiği yerden bağlı). Eskiden 40 m'lik ızgaradaydı.
 export function roadRoute(from, to) {
-  const s = snapRoad(from);
-  const e = snapRoad(to);
-  if (!s || !e) return [from, to];
-  const pts = [{ x: s.x, z: s.z }];
-  // aynı yol parçasındaysa doğrudan
-  if ((s.a === e.a && s.b === e.b) || (s.a === e.b && s.b === e.a)) {
-    pts.push({ x: e.x, z: e.z });
-  } else {
-    // Dijkstra: başlangıç parçanın iki ucu → bitiş parçanın iki ucu
-    const dist = new Map();
-    const prev = new Map();
-    const q = [];
-    [s.a, s.b].forEach((n) => {
-      const d = Math.hypot(n.x - s.x, n.z - s.z);
-      if (d < (dist.get(n.id) ?? Infinity)) {
-        dist.set(n.id, d);
-        q.push(n);
-      }
-    });
-    while (q.length) {
-      q.sort((m, n) => dist.get(m.id) - dist.get(n.id));
-      const n = q.shift();
-      ADJ.get(n.id).forEach(([m, L]) => {
-        const nd = dist.get(n.id) + L;
-        if (nd < (dist.get(m.id) ?? Infinity)) {
-          dist.set(m.id, nd);
-          prev.set(m.id, n);
-          if (!q.includes(m)) q.push(m);
-        }
-      });
-    }
-    const ends = [e.a, e.b].map((n) => ({ n, d: (dist.get(n.id) ?? Infinity) + Math.hypot(n.x - e.x, n.z - e.z) }));
-    ends.sort((m, n) => m.d - n.d);
-    const chain = [];
-    for (let n = ends[0].n; n; n = prev.get(n.id)) chain.unshift(n);
-    chain.forEach((n) => pts.push({ x: n.x, z: n.z }));
-    pts.push({ x: e.x, z: e.z });
-  }
-  if (Math.hypot(to.x - e.x, to.z - e.z) > 1) pts.push({ x: to.x, z: to.z });
+  const r = orgPath(from.x, from.z, to.x, to.z);
+  const pts = r.pts.map((p) => ({ x: p.x, z: p.z }));
+  if (!pts.length) return [from, to];
+  if (Math.hypot(pts.at(-1).x - to.x, pts.at(-1).z - to.z) > 1) pts.push({ x: to.x, z: to.z });
   return pts;
 }
 // --- v157: UZAK MESAFE ROTASI (şehir yolu → O-77 otoyolu → Kervankent) -------------------------
@@ -443,7 +368,7 @@ export function createJobRunner({ engine, call, onUi, onToast, onPaid }) {
   // --- v154: yarım kalan iş cihazda saklanır (oyun kapanır / yenilenirse kaldığı yerden) ---------
   // Sunucu işi araç belgesinde zaten tutuyor (yeni iş başlatılana kadar); burada sadece ilerleme.
   // Firestore'a ek okuma / yazma yok.
-  const SAVE_KEY = 'ns_jobRun_v1';
+  const SAVE_KEY = 'ns_jobRun_v2'; // v239: organik şehir — eski haritadaki yarım işler devam ettirilmez
   const SAVE_MAX_S = 45 * 60; // 45 dk'dan eski kayıt devam ettirilmez
   let savedAt = 0;
   let savedSig = '';
@@ -594,7 +519,7 @@ export function createJobRunner({ engine, call, onUi, onToast, onPaid }) {
     st = { title: 'İş aranıyor…', sub: '', hits: 0 };
     ui();
     try {
-      const r = await call({ op: 'jobStart', vehicleId: veh.id, x: p?.x, z: p?.z, ...(range === 'far' ? { range: 'far' } : {}) });
+      const r = await call({ op: 'jobStart', vehicleId: veh.id, x: p?.x, z: p?.z, map: 2, ...(range === 'far' ? { range: 'far' } : {}) }); // v239: map 2 = organik şehir
       run = r.run;
       left = r.left;
       daily = r.daily;

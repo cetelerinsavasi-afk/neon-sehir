@@ -11,7 +11,8 @@ import '../src/styles/theme.css';
 
 const q = new URLSearchParams(location.search);
 const uid = q.get('uid') || PREVIEW_UID;
-const spawn = q.get('spawn') || 'ev';
+// v239: ?sx=&sz=(&yaw=) → dünyada bir nokta (organik şehir testleri)
+const spawn = q.get('sx') ? { world: true, x: Number(q.get('sx')), z: Number(q.get('sz')), yaw: q.get('yaw') != null ? Number(q.get('yaw')) : Math.PI } : q.get('spawn') || 'ev';
 fakeDb.doc(`users/${uid}`).set({ displayName: uid, gold: 1e7, avatar: { gender: 'erkek', hairStyle: 'short', clothing: 'hoodie' } }, { merge: true });
 // v178: ?ob=1 → Rıza Amca'nın ilk görevi (fabrika) açık
 if (q.get('ob')) fakeDb.doc(`users/${uid}`).set({ onboardingStep: Number(q.get('ob')), onboardingV: 4 }, { merge: true });

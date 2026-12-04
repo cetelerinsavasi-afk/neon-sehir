@@ -112,7 +112,7 @@ test('iş kazancı: şoförlük vergisi + şirket payı; v199 kurye: vergi + %10
   await veh('amb', 'a', 15);
   await veh('mot', 'a', 21);
   // ambulans işi
-  const s = await jobs.ops.jobStart('a', { vehicleId: 'amb' });
+  const s = await jobs.ops.jobStart('a', { map: 2, vehicleId: 'amb' });
   await db.doc('vehicles/amb').update({ 'job.run.at': 0 });
   const d = await jobs.ops.jobDone('a', { vehicleId: 'amb', runId: s.run.id, t: s.run.par, hits: 0 });
   assert.equal(d.tax + d.share + d.net, d.gross);
@@ -127,7 +127,7 @@ test('iş kazancı: şoförlük vergisi + şirket payı; v199 kurye: vergi + %10
   assert.equal(cs.share, d.share - Math.round(d.share * 0.5));
   assert.equal(L.in.vergi_sirket, undefined);
   // kurye
-  const k = await jobs.ops.jobStart('a', { vehicleId: 'mot' });
+  const k = await jobs.ops.jobStart('a', { map: 2, vehicleId: 'mot' });
   await db.doc('vehicles/mot').update({ 'job.run.at': 0 });
   const kd = await jobs.ops.jobDone('a', { vehicleId: 'mot', runId: k.run.id, t: k.run.par, hits: 0 });
   assert.equal(kd.tax, Math.round(kd.gross * 0.1));
@@ -144,7 +144,7 @@ test('iş kazancı: şoförlük vergisi + şirket payı; v199 kurye: vergi + %10
   adv(0);
   // polis arabasıyla iş yok
   await veh('pol', 'a', 14);
-  await assert.rejects(jobs.ops.jobStart('a', { vehicleId: 'pol' }), /retired/);
+  await assert.rejects(jobs.ops.jobStart('a', { map: 2, vehicleId: 'pol' }), /retired/);
 });
 
 test('tek seferlik geçiş: polis + fazla ticari + galeri stoğu, bir kez', async () => {

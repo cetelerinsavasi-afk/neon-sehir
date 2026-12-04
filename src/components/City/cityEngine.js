@@ -47,6 +47,9 @@ const IS_ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator
 const IS_MOBILE = IS_ANDROID || (typeof navigator !== 'undefined' && /iPhone|iPad|Mobile/i.test(navigator.userAgent || ''));
 // v161: araca engel olan ağaç eşyaları (kaldırım / park ağaçları)
 const TREE_KEYS = new Set(['tree', 'palm']);
+// v239: şehrin birleşik parça karesi (m). Organik şehirde 64 m: yokuşlu, açık manzarada aynı anda daha çok kare
+// görünüyor ve her karede daha çok doku var — 32 m'de çizim çağrısı ikiye katlanıyordu. Akış / uzak görünüm aynı kareyle.
+const CITY_CELL = 32;
 const WALK_SPEED = 3.0; // oyundaki ile aynı
 const RUN_SPEED = 6.2;
 const PLAYER_R = 0.32;
@@ -888,6 +891,43 @@ function slimGeometries(root) {
 const rW = (v) => v?.room?.hw ?? VROOM.W / 2;
 const rD = (v) => v?.room?.hd ?? VROOM.D / 2;
 const rH = (v) => v?.room?.h ?? VROOM.H;
+// v239 — evin kat sistemi (houseFloors) yereldir: giriş katı 0,16. Ev yokuştaki parselde y m yukarıdaysa
+// dünya yüksekliğiyle konuşan uçlar (zemin, çarpışma, kat, rota, kamera) çevrilir; geri kalanı aynen geçer.
+function liftMl(ml, Y) {
+  const floors = ml.floors.map((f) => f + Y);
+  return new Proxy(ml, {
+    get(t, k) {
+      switch (k) {
+        case 'floors':
+          return floors;
+        case 'level':
+          return (y) => t.level(y - Y);
+        case 'groundAt':
+          return (x, z, y) => {
+            const g = t.groundAt(x, z, y == null ? y : y - Y);
+            return g == null ? g : g + Y;
+          };
+        case 'blocked':
+          return (x, z, r, y) => t.blocked(x, z, r, y == null ? y : y - Y);
+        case 'floorTarget':
+          return (f) => {
+            const g = t.floorTarget(f);
+            return g ? { ...g, y: g.y + Y } : g;
+          };
+        case 'route':
+          return (a, b, ...rest) => t.route(a ? { ...a, y: a.y - Y } : a, b ? { ...b, y: b.y - Y } : b, ...rest);
+        case 'camClamp':
+          return (cam, tr, fr, y) => {
+            cam.y -= Y;
+            t.camClamp(cam, tr, fr, y - Y);
+            cam.y += Y;
+          };
+        default:
+          return t[k];
+      }
+    },
+  });
+}
 export function createCityEngine(container, { uid: myUid = 'me', avatar, name = 'Sen', spawn = 'ev', onInteract, onTick, onReady, onEvent, onPlayerTap, snapshot = false, world = null, guest = false, cityAction = null, skateState = null, sharedNet = null, admin = false, stream = false, gadgets = null } = {}) {
   // v233: dokular motorlar arasında ortak (kit önbelleği) — önceki motorun park ettiği dokular açılır
   warmParkedTex().catch(() => {});
@@ -1907,7 +1947,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
         let g = byCell.get(pc);
         if (!g) {
           const outer = pc[0] === 'o';
-          const S = outer ? 96 : 32;
+          const S = outer ? 96 : CITY_CELL;
           const [ix, iz] = pc.slice(1).split(',').map(Number);
           g = { items: [], meshes: [], cx: (ix + 0.5) * S, cz: (iz + 0.5) * S, half: S / 2, fine: outer ? 6 : 4, flat: !outer };
           byCell.set(pc, g);
@@ -2354,7 +2394,11 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   // v196 — 3 KATLI EV: şehirdeki ev binası (world/houseFloors.js). Ayak yüksekliği kat-farkında; çarpışma
   // eşyalar + kat boşlukları; içerideki eşyalar o an "evinde olunan" belgeden (setHome) gelir.
   const EV = W.venues.find((q) => q.type === 'ev' && q.ml) || null;
-  let evY = 0.16; // oyuncunun ayak yüksekliği (blockedAt yükseklik bilmez)
+  // v239: organik şehirde ev yokuştaki parselinde (zemini y0 m yukarıda). Evin kat sistemi kendi yerelinde
+  // (giriş katı 0,16) çalışır; dünya yüksekliğiyle konuşan uçlar burada çevrilir.
+  const EVY = EV?.y0 || 0;
+  if (EV && EVY) EV.ml = liftMl(EV.ml, EVY);
+  let evY = EVY + 0.16; // oyuncunun ayak yüksekliği (blockedAt yükseklik bilmez)
   let evHome = null; // { id, ownerUid, items, surf, door, … }
   let evDesign = null; // tasarımda: { f, sel, add } | null
   // v196 tasarım kamerası: katın ortasına bakan yörünge (avatar gizli); sürükle = döndür, iki parmak = yakınlaştır
@@ -2994,7 +3038,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     if (EV) {
       const ep = evLocal(x, z);
       if (ep) {
-        const g = EV.ml.groundAt(ep.x, ep.z, curY ?? 0.16);
+        const g = EV.ml.groundAt(ep.x, ep.z, curY ?? EVY + 0.16);
         if (g != null) return g;
       }
     }
@@ -3178,8 +3222,8 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   const me = new Fig(scene, layer, { id: 'self', name, avatar, isSelf: true });
   me.x = self.x;
   me.z = self.z;
-  me.y = sp0.home ? 0.16 : groundY(self.x, self.z);
-  if (sp0.home) evY = 0.16;
+  me.y = sp0.home ? EVY + 0.16 : groundY(self.x, self.z);
+  if (sp0.home) evY = EVY + 0.16;
   let view = '3d';
   const top = { az: Math.PI / 4, el: 0.98, dist: 46 };
   const topCur = { ...top };
@@ -6895,7 +6939,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     if (!driving && !self.seat && !self.ride && evCar?.key && !evCar.out && !evDesign) {
       const gw = garageWorld();
       const d = gw ? Math.hypot(gw.x - self.x, gw.z - self.z) : Infinity;
-      if (d < 3.4 && Math.abs(me.y - 0.16) < 1.2 && (!best || d < bd)) {
+      if (d < 3.4 && Math.abs(me.y - EVY - 0.16) < 1.2 && (!best || d < bd)) {
         best = { id: `garage_${evCar.key}`, kind: 'garage', title: '🚗 Garajdaki aracın', x: gw.x, z: gw.z };
         bd = d;
       }
@@ -8899,8 +8943,8 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       const p = fromRoom(EV, EV.ml.door.x, EV.ml.door.z - 0.6);
       self.x = p.x;
       self.z = p.z;
-      me.y = 0.16;
-      evY = 0.16;
+      me.y = EVY + 0.16;
+      evY = EVY + 0.16;
       self.camYaw = EV.ry;
       self.target = null;
       self.path = null;
@@ -9556,11 +9600,16 @@ function mergeStatic(scene) {
   const lod = makeLod();
   const buckets = new Map();
   const remove = [];
+  const tiles = [];
   const wp = new V();
   scene.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
     if (o.userData.dyn || o.userData.blocker || o.userData.pickOnly) return;
-    if (Array.isArray(o.material) || !o.material || o.material.vertexColors) return;
+    if (o.userData.orgTile) {
+      tiles.push(o); // v239: organik arazi karesi — hazır parça (aşağıda "merged" grubuna)
+      return;
+    }
+    if (Array.isArray(o.material) || !o.material || (o.material.vertexColors && !o.userData.mergeVC)) return;
     if (o.material.visible === false) return;
     let p = o;
     while (p) {
@@ -9572,13 +9621,15 @@ function mergeStatic(scene) {
     if (o.geometry.type === 'SphereGeometry' && o.material.map?.isCanvasTexture && o.material.side === THREE.BackSide) return;
     o.getWorldPosition(wp);
     if (Math.abs(wp.x) > 400 || Math.abs(wp.z) > 400) return;
-    const geo = bakeGeo(g, o.matrixWorld);
-    const cm = canonMat(o.material, geo);
+    const vc = o.userData.mergeVC; // v239: köşe renkli (organik ağaç yaprağı) — renk korunur, kendi malzemesinde
+    const geo = bakeGeo(g, o.matrixWorld, vc ? ['color'] : null);
+    const cm = vc ? { key: `u:${o.material.uuid}`, mat: o.material } : canonMat(o.material, geo);
     const lc = lod.classify(o);
-    const key = `${lc ? `L${lc}` : `${Math.floor(wp.x / 32)},${Math.floor(wp.z / 32)}`}|${cm.key}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}|${o.renderOrder}`;
+    const fs = o.userData.farSkip ? 1 : 0; // v239: uzak görünüme girmeyen yüzeyler (organik yol / kaldırım: uzakta seyrek arazi var)
+    const key = `${lc ? `L${lc}` : `${Math.floor(wp.x / CITY_CELL)},${Math.floor(wp.z / CITY_CELL)}`}|${cm.key}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}|${o.renderOrder}|${fs}`;
     let b = buckets.get(key);
     if (!b) {
-      b = { lodCell: lc, mat: cm.mat, cast: o.castShadow, receive: o.receiveShadow, order: o.renderOrder, geos: [], cell: lc ? null : `${Math.floor(wp.x / 32)},${Math.floor(wp.z / 32)}` };
+      b = { lodCell: lc, mat: cm.mat, cast: o.castShadow, receive: o.receiveShadow, order: o.renderOrder, farSkip: fs, geos: [], cell: lc ? null : `${Math.floor(wp.x / CITY_CELL)},${Math.floor(wp.z / CITY_CELL)}` };
       buckets.set(key, b);
     }
     b.geos.push(geo);
@@ -9596,11 +9647,23 @@ function mergeStatic(scene) {
     m.receiveShadow = b.receive;
     m.renderOrder = b.order;
     m.matrixAutoUpdate = false;
+    if (b.farSkip) m.userData.farSkip = true;
     if (b.cell) m.userData.pcell = `c${b.cell}`; // v232: uzak şehir katmanı — parçanın karesi
     lodTag(m, b.lodCell);
     root.add(m);
   });
   lod.boxes().forEach((m) => root.add(m));
+  // v239: organik arazi kareleri (32 m) birleşik parça gibi: görünürlük, bellek akışı aynı kurallarla
+  tiles.forEach((t) => {
+    t.updateMatrixWorld(true);
+    const wp = t.getWorldPosition(new V());
+    t.parent?.remove(t);
+    t.position.copy(wp);
+    t.updateMatrix();
+    t.matrixAutoUpdate = false;
+    t.userData.pcell = `c${Math.floor(wp.x / CITY_CELL)},${Math.floor(wp.z / CITY_CELL)}`;
+    root.add(t);
+  });
   scene.add(root);
 }
 

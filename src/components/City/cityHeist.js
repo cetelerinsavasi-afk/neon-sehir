@@ -11,6 +11,7 @@
 /* eslint-disable */
 import * as THREE from 'three';
 import { Kit } from './kit.js';
+import { RD as ORG_RD, nearRoads as orgNearRoads } from './organik/terrain.js'; // v239: kapıdan yolun ortasına uzaklık
 import { VENUES } from '../../../functions/venueLayouts.js';
 import { buildVehicle, seatedPerson } from './vehicles.js';
 import { botAvatar } from './jobWorld.js';
@@ -296,6 +297,19 @@ function g9() {
     tick: () => a(1500, 1500, 0.03, "square", 0.02),
   };
 }
+// v239 — organik şehir: mekânın kapısından (dışarı doğru) yolun orta çizgisine uzaklık. Eskiden ızgarada her
+// mekânın önündeki yolun ortası lot merkezinden 20 m'deydi; yeni şehirde mekân ile yol arası değişken.
+function heistRoadDist(T) {
+  const ox = Math.sin(T.out);
+  const oz = Math.cos(T.out);
+  for (let t = 1; t < 45; t += 0.25) {
+    const x = T.x + ox * t;
+    const z = T.z + oz * t;
+    const rs = orgNearRoads(x, z, 8);
+    for (const o of rs) if (ORG_RD[o.ri].id !== 'otoyol' && o.d < 0.35) return t;
+  }
+  return null;
+}
 function k6(t) {
   let {
       scene: e,
@@ -328,7 +342,7 @@ function k6(t) {
     let G = { x: Math.sin(T.out), z: Math.cos(T.out) },
       Be = { x: Math.cos(T.out), z: -Math.sin(T.out) },
       R = (T.x - ye.mx) * G.x + (T.z - ye.mz) * G.z,
-      ee = 40 / 2 - R,
+      ee = heistRoadDist(T) ?? 40 / 2 - R,
       $ = (ae, Ue, Ge = null) => {
         let qe = T.x + Be.x * ae + G.x * Ue,
           ct = T.z + Be.z * ae + G.z * Ue;

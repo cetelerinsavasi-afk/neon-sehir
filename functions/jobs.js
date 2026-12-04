@@ -12,7 +12,8 @@
 //   Firestore: iş başına 2 yazma (başla + bitir) — şehirdeki hareket RTDB'de.
 // =============================================================================
 import { JOBS, jobOf, jobPerf, jobReward, jobCountKey, jobDailyOf } from './vehicleKinds.js';
-import { MADEN_TIR_LEN, FAR_BACK_TIR_LEN, LIMAN_BAY, DEPOTS, HOSPITAL, BUS_STOPS, ROAD_SPOTS, manhattan, busRouteLen, KURYE_PICKUPS, KURYE_DROPS, KURYE_MIN_LEN, kuryeMul, OTOGARS, FAR_TIR_LEN, FAR_BUS_LEN, FAR_DEPOT } from './cityJobsData.js';
+import { MADEN_TIR_LEN, FAR_BACK_TIR_LEN, LIMAN_BAY, DEPOTS, HOSPITAL, BUS_STOPS, ROAD_SPOTS, dist2, busRouteLen, busRouteAir, KURYE_PICKUPS, KURYE_DROPS, KURYE_MIN_LEN, kuryeMul, OTOGARS, FAR_TIR_LEN, FAR_BUS_LEN, FAR_DEPOT } from './cityJobsData.js';
+import { roadDist } from './cityRoadDist.js'; // v239: organik şehirde gerçek yol mesafeleri
 import { goldTag } from './moneyLog.js';
 import { fleetOfJob, splitDriverIncome, isRetiredVehicle } from './fleet.js';
 import { vendorIncomeSplit } from './borsa.js';
@@ -45,8 +46,22 @@ const PAX = ['Ayşe Hanım', 'Mehmet Bey', 'Turist Hans', 'Kerem', 'Zeynep', 'İ
 const VMAX = { tir: 33, otobus: 30, taksi: 32, polis: 40, ambulans: 30, kurye: 34 };
 
 const pick = (a, r = Math.random) => a[Math.floor(r() * a.length) % a.length];
+// v239: iki nokta arası yol uzunluğu — tablodaki noktalar (yol kenarı / hastane / kurye) için gerçek yol,
+// diğerleri (oyuncunun bulunduğu yer) için kuş uçuşunun 1,25 katı (organik yolların ortalama dolanması)
+const keyOf = (p) => (p === HOSPITAL ? 'h' : p && Number.isInteger(p.i) && ROAD_SPOTS[p.i] === p ? `r${p.i}` : null);
+function roadLen(a, b) {
+  const ka = keyOf(a);
+  const kb = keyOf(b);
+  const d = ka && kb ? roadDist(ka, kb) : null;
+  return d != null ? d : dist2(a, b) * 1.25;
+}
 function spotAway(from, min, max, not = []) {
-  const pool = ROAD_SPOTS.filter((s) => !not.includes(s.i) && (!from || (manhattan(s, from) >= min && manhattan(s, from) <= max)));
+  const pool = ROAD_SPOTS.filter((s) => {
+    if (not.includes(s.i)) return false;
+    if (!from) return true;
+    const d = roadLen(s, from);
+    return d >= min && d <= max;
+  });
   return pick(pool.length ? pool : ROAD_SPOTS);
 }
 
@@ -61,14 +76,14 @@ export function planJob(job, near = null, far = false) {
     // v158: oyuncu Kervankent'e daha yakınsa yük Kervankent Lojistik Terminali'nden alınır, Neon Şehir'deki
     // Doğu Lojistik Deposu'na götürülür (Kervankent'e mal bırakan tırcı dönüşte boş gitmez)
     const [cargo, mul] = pick(CARGO);
-    const back = Boolean(at && manhattan(at, FAR_DEPOT) < manhattan(at, LIMAN_BAY));
+    const back = Boolean(at && dist2(at, FAR_DEPOT) < dist2(at, LIMAN_BAY));
     const len = back ? FAR_BACK_TIR_LEN : FAR_TIR_LEN; // v219: dönüş Kervankent → Elmas Madeni
     return { task: { type: 'tir', far: true, cargo, ton: 14 + Math.floor(Math.random() * 12), ...(back ? { from: 1 } : {}) }, mul: mul * JOBS.tir.farMul, len, par: len / 22.5 + 70, minT: len / VMAX.tir + 6 };
   }
   if (far && job === 'otobus') {
     // v157: şehirlerarası sefer — yakın otogardan öbür otogara (~1,5 kat kazanç)
     let from = 0;
-    if (at && manhattan(at, OTOGARS[1]) < manhattan(at, OTOGARS[0])) from = 1;
+    if (at && dist2(at, OTOGARS[1]) < dist2(at, OTOGARS[0])) from = 1;
     const len = FAR_BUS_LEN;
     return { task: { type: 'otobus', far: true, from, pax: 18 + Math.floor(Math.random() * 11) }, mul: JOBS.otobus.farMul, len, par: len / 19.5 + 60, minT: len / VMAX.otobus + 6 };
   }
@@ -84,7 +99,7 @@ export function planJob(job, near = null, far = false) {
     if (at) {
       let bd = Infinity;
       BUS_STOPS.forEach((st, i) => {
-        const d = manhattan(st, at);
+        const d = dist2(st, at);
         if (d < bd) {
           bd = d;
           s = i;
@@ -92,27 +107,28 @@ export function planJob(job, near = null, far = false) {
       });
     }
     const len = busRouteLen(s);
-    return { task: { type: 'otobus', start: s, waiting: BUS_STOPS.map(() => 1 + Math.floor(Math.random() * 4)) }, mul: 1, len, par: len / 10.5 + BUS_STOPS.length * 6, minT: len / VMAX.otobus + BUS_STOPS.length * 3 };
+    // v239: en kısa süre kuş uçuşu uzunluktan (çimden kestirme yapan dürüst şoför "çok hızlı" sayılmasın)
+    return { task: { type: 'otobus', start: s, waiting: BUS_STOPS.map(() => 1 + Math.floor(Math.random() * 4)) }, mul: 1, len, par: len / 10.5 + BUS_STOPS.length * 6, minT: busRouteAir(s) / VMAX.otobus + BUS_STOPS.length * 3 };
   }
   if (job === 'taksi') {
     const from = spotAway(at, 30, 220);
     const to = spotAway(from, 110, 420, [from.i]);
-    const len = manhattan(from, to);
-    return { task: { type: 'taksi', from: from.i, to: to.i, pax: pick(PAX), rush: Math.random() < 0.35 }, mul: 1, len, par: len / 9 + 12, minT: len / VMAX.taksi + 2 };
+    const len = roadLen(from, to);
+    return { task: { type: 'taksi', from: from.i, to: to.i, pax: pick(PAX), rush: Math.random() < 0.35 }, mul: 1, len, par: len / 9 + 12, minT: dist2(from, to) / VMAX.taksi + 2 };
   }
   if (job === 'ambulans') {
     const from = spotAway(at, 60, 300);
-    const len = manhattan(from, HOSPITAL);
+    const len = roadLen(from, HOSPITAL);
     const [title, desc] = pick(CASES);
-    return { task: { type: 'ambulans', from: from.i, title, desc }, mul: 1, len, par: len / 10 + 12, minT: len / VMAX.ambulans + 3 };
+    return { task: { type: 'ambulans', from: from.i, title, desc }, mul: 1, len, par: len / 10 + 12, minT: dist2(from, HOSPITAL) / VMAX.ambulans + 3 };
   }
   if (job === 'kurye') {
     // v154: 6 satıcıdan rastgele biri → rastgele bir mekân (en az 70 m). Ücret: mesafe çarpanı × performans
     const from = pick(KURYE_PICKUPS);
-    const pool = KURYE_DROPS.filter((d) => manhattan(d, from) >= KURYE_MIN_LEN);
+    const pool = KURYE_DROPS.filter((d) => dist2(d, from) >= KURYE_MIN_LEN);
     const to = pick(pool.length ? pool : KURYE_DROPS);
-    const len = manhattan(from, to);
-    return { task: { type: 'kurye', from: from.i, to: to.i, food: from.food, client: pick(PAX) }, mul: kuryeMul(len), len, par: len / 9 + 12, minT: len / VMAX.kurye + 2 };
+    const len = roadDist(`k${from.i}`, `d${to.i}`) ?? dist2(from, to) * 1.25;
+    return { task: { type: 'kurye', from: from.i, to: to.i, food: from.food, client: pick(PAX) }, mul: kuryeMul(len), len, par: len / 9 + 12, minT: dist2(from, to) / VMAX.kurye + 2 };
   }
   if (job === 'polis') {
     if (Math.random() < 0.6) {
@@ -122,8 +138,8 @@ export function planJob(job, near = null, far = false) {
     const a = spotAway(at, 60, 200);
     const b = spotAway(a, 80, 220, [a.i]);
     const c = spotAway(b, 80, 220, [a.i, b.i]);
-    const len = manhattan(a, b) + manhattan(b, c);
-    return { task: { type: 'polis', mode: 'patrol', pts: [a.i, b.i, c.i] }, mul: 0.88, len, par: len / 10 + 20, minT: len / VMAX.polis + 2 };
+    const len = roadLen(a, b) + roadLen(b, c);
+    return { task: { type: 'polis', mode: 'patrol', pts: [a.i, b.i, c.i] }, mul: 0.88, len, par: len / 10 + 20, minT: (dist2(a, b) + dist2(b, c)) / VMAX.polis + 2 };
   }
   return null;
 }
@@ -153,6 +169,8 @@ export function createJobs({ db, FieldValue, HttpsError, splitIncomeForDebt, sta
   // { vehicleId, x?, z? } → { run: { id, job, task, par }, left }
   async function jobStart(uid, p) {
     if (!isId(p?.vehicleId)) fail('invalid-argument', 'Geçersiz araç.');
+    // v239: şehir haritası değişti (organik şehir) — eski sürümdeki oyuncu yanlış yerleri görmesin
+    if (Number(p.map) !== 2) fail('failed-precondition', 'Şehrin yeni haritası geldi. Oyunu yenileyip tekrar dene.');
     return db.runTransaction(async (tx) => {
       const [s, us] = await Promise.all([tx.get(vRef(p.vehicleId)), tx.get(uRef(uid))]);
       const v = s.exists ? s.data() : null;

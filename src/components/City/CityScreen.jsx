@@ -34,6 +34,7 @@ import { FLEET, countsAsOwned } from '../../../functions/fleet.js'; // v177 tica
 import { vehicleLifeCap, VEHICLE_WEAPON_MAX_REPAIRS } from '../../../functions/itemRules.js'; // v195
 import { ANIMALS, animalPrice, BIKE_RENT, SKATE, skateUntilOf, GADGETS } from '../../../functions/stable.js'; // v177 at / deve / bisiklet · v219 kaykay
 import { BIKE_SHOP } from './cityLayout.js';
+import { aktiviteWorld } from './organik/edge.js'; // v239
 import { stableAt } from './world/roadsideGeo.js';
 import { createJobRunner, navRoute } from './cityJobs.js';
 import { JOBS } from '../../../functions/vehicleKinds.js';
@@ -117,7 +118,7 @@ const RaceTrackScreen = lazy(() => import('../RaceTrackScreen/RaceTrackScreen'))
 const AmcaStory = lazy(() => import('./story/AmcaStory')); // v168 — Rıza Amca senaryosu (yeni oyuncu görevleri)
 const Workshop = lazy(() => import('../Workshop/Workshop')); // v198: oto tamirci
 // v219: berber / butik / aksesuarcı / kostümcü paneli (import aşağıda)
-const SKATE_KIOSK = { x: -70.4, z: 88.6, r: 4 }; // v219: aktivite parkındaki kaykay büfesi (cityExtras KIOSK)
+const SKATE_KIOSK = { ...aktiviteWorld(-70.4, 88.6), r: 4 }; // v219: aktivite parkındaki kaykay büfesi (cityExtras KIOSK) · v239: organik parselde
 // kapıdan girilince şehir içinde panel olarak açılan mekânlar
 const IN_CITY_REGIONS = { fabrika: '🏭 Fabrika', yaris_pisti: '🏁 Yarış Pisti' };
 // v157 — haritadaki mekânın içindeyken çıkan düğmeler. Şehirdeki bina görünüştür: listeden

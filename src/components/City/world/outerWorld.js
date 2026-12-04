@@ -9,7 +9,8 @@
 // =============================================================================
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { buildCity, BOUNDS, COAST_Z } from '../cityPlan.js';
+import { BOUNDS, COAST_Z } from '../cityPlan.js';
+import { buildOrganicCity, surfaceAt as orgSurface } from '../organik/cityOrganic.js'; // v239: organik şehir
 import { VENUE_BUILDERS, ROOM as VROOM, stripVenueInt } from './venues.js';
 import { Kit, M } from '../kit.js';
 import { buildSea } from '../areas.js';
@@ -113,11 +114,13 @@ function patchCity(city) {
     l.kit.__cut = true;
     const rot = l.face === 'e' || l.face === 'w';
     const mg = l.type === 'belediye' ? 2 : 6; // v219: belediye kanatlarıyla lotu doldurur
-    const v = VENUE_BUILDERS[l.type]({ w: (rot ? l.bd : l.bw) - mg, d: (rot ? l.bw : l.bd) - mg });
-    v.rebuild = () => VENUE_BUILDERS[l.type]({ w: (rot ? l.bd : l.bw) - mg, d: (rot ? l.bw : l.bd) - mg }); // v157.2: iç mekân yeniden kurulumu
+    // v239: organik şehirde parselin ölçüsü mekânın kendi ölçüsü (pay yok), açısı serbest, zemini yüksek olabilir
+    const sz = l.org ? { w: l.lot.w, d: l.lot.d } : { w: (rot ? l.bd : l.bw) - mg, d: (rot ? l.bw : l.bd) - mg };
+    const v = VENUE_BUILDERS[l.type](sz);
+    v.rebuild = () => VENUE_BUILDERS[l.type](sz); // v157.2: iç mekân yeniden kurulumu
     if (v.ml) v.rebuild = null; // v196: evin katları kalıcı (eşyalar setHome ile değişir)
-    v.root.position.set(l.mx, 0, l.mz);
-    v.ry = { s: 0, e: PI / 2, n: PI, w: -PI / 2 }[l.face] || 0;
+    v.root.position.set(l.mx, l.y || 0, l.mz);
+    v.ry = l.org ? l.ry : { s: 0, e: PI / 2, n: PI, w: -PI / 2 }[l.face] || 0;
     v.root.rotation.y = v.ry;
     // parselde duran seyyar satıcılar yeni binanın grubuna taşınır (aynı parsel dönüşü)
     l.kit.group.children.filter((c) => c.name?.startsWith('vendor_')).forEach((c) => v.root.add(c));
@@ -141,9 +144,18 @@ function patchCity(city) {
     v.lot = l;
     v.wx = l.mx + v.room.cx * Math.cos(v.ry) + v.room.cz * Math.sin(v.ry);
     v.wz = l.mz - v.room.cx * Math.sin(v.ry) + v.room.cz * Math.cos(v.ry);
-    v.y0 = 0;
+    v.y0 = l.y || 0;
     venues.push(v);
+    // v239: organik parselin düzeltmeleri (ev bahçesi, liman, büyük benzinlik pisti, taşan döşemeler)
+    if (l.afterVenue) {
+      try {
+        l.afterVenue(v);
+      } catch (e) {
+        console.warn('[organik] mekân düzeltmesi', l.type, e);
+      }
+    }
   });
+  if (city.organic) return venues; // v239: organik şehirde otoyol ağzı kendi çizgileriyle
   // otoyol ağzına çıkış oku
   const ground = city.kits[0];
   const arrowM = M('#e9e4d4', 0.7);
@@ -391,6 +403,63 @@ export function canonMat(mat, geo) {
     }
     return { key, mat: m };
   }
+  // v239 — DOKULU + RENKLİ (aynı doku, farklı ton: boyalı cepheler, sıvalar…): renk ve pürüzlülük köşelere işlenir,
+  // malzeme anahtarından çıkar → aynı dokunun bütün tonları karede TEK çizim. Görüntü aynı (doku × renk).
+  if (bake && mat.type === 'MeshStandardMaterial' && !mat.vertexColors && !mat.transparent && mat.opacity === 1 && mat.emissive.getHex() === 0 && mat.alphaTest === 0 && geo?.attributes?.position && geo.attributes.uv) {
+    const { repeat: r, offset: o, center: c } = map;
+    if (r.x !== 1 || r.y !== 1 || o.x !== 0 || o.y !== 0) {
+      const uv = geo.attributes.uv;
+      const a = uv.array;
+      const tx = -r.x * c.x + c.x + o.x;
+      const ty = -r.y * c.y + c.y + o.y;
+      for (let i = 0; i < a.length; i += 2) {
+        a[i] = a[i] * r.x + tx;
+        a[i + 1] = a[i + 1] * r.y + ty;
+      }
+      uv.needsUpdate = true;
+    }
+    const n = geo.attributes.position.count;
+    const col = new Uint16Array(n * 3);
+    const rm = new Uint8Array(n * 2);
+    const cr = Math.round(Math.min(1, mat.color.r) * 65535);
+    const cg = Math.round(Math.min(1, mat.color.g) * 65535);
+    const cb = Math.round(Math.min(1, mat.color.b) * 65535);
+    const rr = Math.round(THREE.MathUtils.clamp(mat.roughness, 0, 1) * 255);
+    const mm = Math.round(THREE.MathUtils.clamp(mat.metalness, 0, 1) * 255);
+    for (let i = 0; i < n; i++) {
+      col[i * 3] = cr;
+      col[i * 3 + 1] = cg;
+      col[i * 3 + 2] = cb;
+      rm[i * 2] = rr;
+      rm[i * 2 + 1] = mm;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
+    geo.setAttribute('rm', new THREE.BufferAttribute(rm, 2, true));
+    const key = `vct|${mapKey}|${mat.side}|${mat.flatShading ? 1 : 0}|${mat.fog ? 1 : 0}|${mat.depthWrite ? 1 : 0}|${mat.polygonOffset ? `${mat.polygonOffsetFactor},${mat.polygonOffsetUnits}` : 0}|${mat.toneMapped ? 1 : 0}`;
+    let m = canonCache.get(key);
+    if (!m) {
+      const tex = map.repeat.x !== 1 || map.repeat.y !== 1 || map.offset.x !== 0 || map.offset.y !== 0 ? map.clone() : map;
+      if (tex !== map) {
+        tex.repeat.set(1, 1);
+        tex.offset.set(0, 0);
+        tex.center.set(0, 0);
+        tex.updateMatrix();
+      }
+      m = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 1, metalness: 0, side: mat.side, flatShading: mat.flatShading, fog: mat.fog, depthWrite: mat.depthWrite, toneMapped: mat.toneMapped, polygonOffset: mat.polygonOffset, polygonOffsetFactor: mat.polygonOffsetFactor, polygonOffsetUnits: mat.polygonOffsetUnits });
+      m.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 rm;\nvarying vec2 vRM;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRM = rm;');
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vRM;')
+          .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRM.x;')
+          .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRM.y;');
+      };
+      m.customProgramCacheKey = () => 'neon-vct-rm';
+      m.userData.shared = true;
+      m.userData.vcrm = true;
+      canonCache.set(key, m);
+    }
+    return { key, mat: m };
+  }
   const key = [
     mat.type, hex(mat.color), hex(mat.emissive), mat.emissiveIntensity ?? '-', mat.roughness ?? '-', mat.metalness ?? '-',
     mat.opacity, mat.transparent ? 1 : 0, mat.side, mat.alphaTest, mat.depthWrite ? 1 : 0, mat.depthTest ? 1 : 0,
@@ -551,7 +620,7 @@ export function makeLod() {
 // v157.1 — birleştirme için geometri hazırlığı: İNDEKSLİ kalır (eskiden toNonIndexed ile her
 // köşe her üçgende ayrı kopyalanıyordu → silindir/küre eşyalarında 2-3 kat fazla bellek).
 // Sadece position/normal/uv; dünya/yerel matris uygulanır, ayna ölçekte üçgen yönü çevrilir.
-export function bakeGeo(g, m4) {
+export function bakeGeo(g, m4, extra = null) {
   const inter = ['position', 'normal', 'uv'].some((n) => g.attributes[n]?.isInterleavedBufferAttribute);
   let geo;
   if (inter) {
@@ -562,7 +631,7 @@ export function bakeGeo(g, m4) {
   } else {
     // sadece gereken öznitelikler kopyalanır (g.clone() hepsini kopyalıyordu — yüklemenin en ağır kısmı)
     geo = new THREE.BufferGeometry();
-    ['position', 'normal', 'uv'].forEach((n) => g.attributes[n] && geo.setAttribute(n, g.attributes[n].clone()));
+    ['position', 'normal', 'uv', ...(extra || [])].forEach((n) => g.attributes[n] && geo.setAttribute(n, g.attributes[n].clone()));
     if (g.index) geo.setIndex(g.index.clone());
   }
   if (!geo.attributes.normal) geo.computeVertexNormals();
@@ -778,7 +847,7 @@ function worldSteps(W, mobile, lazy = false) {
   W.regions = lazy ? regionList() : [];
   const step = (pct, fn) => S.push([pct, fn]);
   step(12, () => {
-    W.city = buildCity();
+    W.city = buildOrganicCity(); // v239: kıvrımlı yollar + yokuşlar (organik şehir)
     W.venues = patchCity(W.city);
   });
   W.outerRoot = new THREE.Group();
@@ -1289,6 +1358,12 @@ export function finishCityWorld(W, scene) {
       return -5; // güney denizi
     }
     if (z > COAST_Z && z < COAST_Z + 3) return 0.13; // sahil korkuluğunun kaldırımı
+    if (city.organic) {
+      // v239: organik şehir — mekân odası (parselin zemini + döşeme), yoksa yol / kaldırım / parsel / arazi yüzeyi
+      const v = inVenueRoom(x, z);
+      if (v) return (v.y0 || 0) + 0.16;
+      return orgSurface(x, z);
+    }
     if (onLot(x, z) || x < COAST_X) return inVenueRoom(x, z) ? 0.16 : 0.13;
     return 0;
   };

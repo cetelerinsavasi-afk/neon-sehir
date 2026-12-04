@@ -5,6 +5,7 @@ import { FakeFirestore, FieldValue } from '../gang/test/fakeFirestore.js';
 import { createJobs, planJob } from '../jobs.js';
 import { JOBS, jobPerf, jobReward } from '../vehicleKinds.js';
 import { KURYE_PICKUPS, KURYE_DROPS, KURYE_MIN_LEN, manhattan, kuryeMul } from '../cityJobsData.js';
+import { roadDist } from '../cityRoadDist.js';
 
 class HE extends Error {
   constructor(code, msg) {
@@ -26,8 +27,9 @@ test('kurye: 6 satıcı, teslim en az 70 m uzakta, ücret çarpanı mesafeyle ar
     const a = KURYE_PICKUPS[p.task.from];
     const b = KURYE_DROPS[p.task.to];
     assert.ok(a && b);
-    assert.ok(manhattan(a, b) >= KURYE_MIN_LEN);
-    assert.equal(p.mul, kuryeMul(manhattan(a, b)));
+    // v239: organik şehir — en az 70 m (kuş uçuşu), çarpan gerçek yol uzunluğundan
+    assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= KURYE_MIN_LEN);
+    assert.equal(p.mul, kuryeMul(roadDist(`k${a.i}`, `d${b.i}`)));
   }
   assert.ok(kuryeMul(400) > kuryeMul(100));
 });
@@ -51,7 +53,7 @@ test('kurye: her motorla başlar, çarpma ve gecikme kazancı düşürür, günd
   const totals = [];
   for (let i = 0; i < 10; i++) {
     const vid = i % 2 ? 'm' : 'm2';
-    const r = await ops.jobStart('u', { vehicleId: vid });
+    const r = await ops.jobStart('u', { map: 2, vehicleId: vid });
     assert.equal(r.run.job, 'kurye');
     assert.equal(r.daily, 10);
     clock.t += r.run.par * 2 * 1000;
@@ -59,7 +61,7 @@ test('kurye: her motorla başlar, çarpma ve gecikme kazancı düşürür, günd
     const d = await ops.jobDone('u', { vehicleId: vid, runId: r.run.id, t: good ? r.run.par : r.run.par * 2, hits: good ? 0 : 4 });
     totals.push({ good, k: d.total / r.run.len });
   }
-  await assert.rejects(ops.jobStart('u', { vehicleId: 'm' }), /job-limit/);
+  await assert.rejects(ops.jobStart('u', { map: 2, vehicleId: 'm' }), /job-limit/);
   const avgK = (g) => totals.filter((x) => x.good === g).reduce((a, x) => a + x.k, 0) / 5;
   assert.ok(avgK(true) > avgK(false) * 1.4, 'geç + çarpışmalı teslimat belirgin daha az kazandırır');
 });

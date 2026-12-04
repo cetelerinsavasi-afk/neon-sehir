@@ -271,6 +271,34 @@ export function shotGadget(scene, f, p, floorY) {
 
 export function installExtras(ctx) {
   const { container, scene, camera, self, me, W, keys, sound, camRay, ring, blockers, camPos, groundY, standY, blockedAt, canStand, freeNear, obstTop, surfProbe, surfReady } = ctx;
+  // v239 — AKTİVİTE PARKI (halı saha, basket, kaykay rampaları, kiosk) organik şehirde döndürülmüş ve yokuştaki
+  // parselinde. Bu parkın hesapları parkın ESKİ yerinde (merkez −80, 80; dönüşsüz, zemin 0) yapılır ("eski çerçeve");
+  // dünya ↔ eski çerçeve burada çevrilir. Topların ağ kaydı da eski çerçevede (herkes aynı).
+  const AKL = W?.city?.lots?.find((l) => l.type === 'aktivite');
+  const AK = { x: AKL ? AKL.mx : -80, z: AKL ? AKL.mz : 80, ry: AKL ? AKL.ry || 0 : 0, y: AKL ? AKL.y || 0 : 0 };
+  const AKc = Math.cos(AK.ry),
+    AKs = Math.sin(AK.ry);
+  const toOld = (x, z) => {
+    const dx = x - AK.x,
+      dz = z - AK.z;
+    return { x: dx * AKc - dz * AKs - 80, z: dx * AKs + dz * AKc + 80 };
+  };
+  const toNew = (x, z) => {
+    const lx = x + 80,
+      lz = z - 80;
+    return { x: AK.x + lx * AKc + lz * AKs, z: AK.z - lx * AKs + lz * AKc };
+  };
+  const yawOld = (a) => a - AK.ry;
+  // eski çerçevedeki kutunun dünyadaki kapsamı (uzak oyuncuların ayağı sayılırken)
+  const boxNew = (x0, x1, z0, z1) => {
+    const ps = [toNew(x0, z0), toNew(x1, z0), toNew(x0, z1), toNew(x1, z1)];
+    return [Math.min(...ps.map((p) => p.x)), Math.max(...ps.map((p) => p.x)), Math.min(...ps.map((p) => p.z)), Math.max(...ps.map((p) => p.z))];
+  };
+  // toplar parkın kendi grubunda (eski çerçeve: yerel = eski − (−80, 80)) — yuvarlanma yönü de doğru kalır
+  const AKG = new THREE.Group();
+  AKG.position.set(AK.x, 0, AK.z);
+  AKG.rotation.y = AK.ry;
+  scene.add(AKG);
   const KEYH = [];
   const T = THREE,
     CT = container,
@@ -897,7 +925,8 @@ export function installExtras(ctx) {
       m = NLC.get(i);
     if (m && t - m.t < 600) return m.v;
     const inC = (x, z) => x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1;
-    const v = (!HX.on && !PAX.on && inC(self.x, self.z) && Math.abs(me.y - PKY) < 2) || (ctx.footIn?.(c.x0, c.x1, c.z0, c.z1) || 0) > 0;
+    const so = toOld(self.x, self.z);
+    const v = (!HX.on && !PAX.on && inC(so.x, so.z) && Math.abs(me.y - PKY) < 2) || (ctx.footIn?.(...boxNew(c.x0, c.x1, c.z0, c.z1)) || 0) > 0;
     NLC.set(i, { t, v });
     return v;
   };
@@ -906,9 +935,13 @@ export function installExtras(ctx) {
       const c = ctx.stadCenter?.() || { x, z };
       return { top: groundY(x, z) + 26, cx: c.x, cz: c.z, stad: !0 };
     }
+    const o = toOld(x, z);
     for (let i = 0; i < COURTS.length; i++) {
       const c = COURTS[i];
-      if (x > c.x0 - 3 && x < c.x1 + 3 && z > c.z0 - 3 && z < c.z1 + 3 && courtBusy(c, i)) return { top: PKY + 9, cx: (c.x0 + c.x1) / 2, cz: (c.z0 + c.z1) / 2 };
+      if (o.x > c.x0 - 3 && o.x < c.x1 + 3 && o.z > c.z0 - 3 && o.z < c.z1 + 3 && courtBusy(c, i)) {
+        const cc = toNew((c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2);
+        return { top: PKY + 9, cx: cc.x, cz: cc.z };
+      }
     }
     return null;
   };
@@ -2188,8 +2221,9 @@ export function installExtras(ctx) {
   KEYH.push([`keydown`, onKey]);
   /* ---------- PARK: ramps ---------- */
   const pkH = (x, z) => {
-    const lx = x + 80,
-      lz = z - 80;
+    const o = toOld(x, z),
+      lx = o.x + 80,
+      lz = o.z - 80;
     if (lx < 10.6 || lx > 30 || lz < -10.45 || lz > 10.45) return null;
     let h = 0;
     const R = 3.2;
@@ -2211,7 +2245,7 @@ export function installExtras(ctx) {
     if (lz >= -5 && lz <= -2 && lx >= 25.5 && lx <= 27.5) h = Math.max(h, (lx - 25.5) * 0.375);
     return h;
   };
-  const PKY = 0.13,
+  const PKY = AK.y + 0.13,
     pkG = (x, z, y) => {
       const h = pkH(x, z);
       if (h == null || h < 0.002) return null;
@@ -2226,17 +2260,17 @@ export function installExtras(ctx) {
   const mkBall = (tex, r) => {
     const m = new T.Mesh(new T.SphereGeometry(r, 24, 16), new T.MeshStandardMaterial({ map: tex, roughness: 0.55 }));
     m.castShadow = !0;
-    scene.add(m);
+    AKG.add(m);
     return m;
   };
-  const FB = { x: -100.5, z: 80, y: 0.33, vx: 0, vy: 0, vz: 0, r: 0.2, m: mkBall(ballTex(`f`), 0.2), home: [-100.5, 80], cd: 0, goalT: 0 },
+  const FB = { x: -100.5, z: 80, y: PKY + 0.2, vx: 0, vy: 0, vz: 0, r: 0.2, m: mkBall(ballTex(`f`), 0.2), home: [-100.5, 80], cd: 0, goalT: 0 },
     FBB = { x0: -109.75, x1: -91.25, z0: 72.95, z1: 87.05 };
-  const BB = { x: -80, z: 80, y: 0.32, vx: 0, vy: 0, vz: 0, r: 0.19, m: mkBall(ballTex(`b`), 0.19), held: !1, fly: null, home: [-80, 80], cd: 0 },
+  const BB = { x: -80, z: 80, y: PKY + 0.19, vx: 0, vy: 0, vz: 0, r: 0.19, m: mkBall(ballTex(`b`), 0.19), held: !1, fly: null, home: [-80, 80], cd: 0 },
     BBB = { x0: -88.55, x1: -71.45, z0: 72.45, z1: 87.55 };
   // v228: toplar ilk anda sahalarında dursun — eskiden oyuncu parka yaklaşana kadar dünyanın merkezinde
   // (Cumhuriyet Bulvarı, spor salonunun yanı, yolun ortası) duruyordu
-  FB.m.position.set(FB.x, FB.y, FB.z);
-  BB.m.position.set(BB.x, BB.y, BB.z);
+  FB.m.position.set(FB.x + 80, FB.y, FB.z - 80);
+  BB.m.position.set(BB.x + 80, BB.y, BB.z - 80);
   const ballPhys = (b, B, dt, goal) => {
     b.vy -= 9.8 * dt;
     b.x += b.vx * dt;
@@ -2274,7 +2308,7 @@ export function installExtras(ctx) {
       b.m.rotation.x += (b.vz / b.r) * dt;
       b.m.rotation.z -= (b.vx / b.r) * dt;
     }
-    b.m.position.set(b.x, b.y, b.z);
+    b.m.position.set(b.x + 80, b.y, b.z - 80);
   };
   const fbGoal = (b) => {
     if (FB.goalT > 0) return !1;
@@ -2291,8 +2325,8 @@ export function installExtras(ctx) {
   };
   let PVX = 0,
     PVZ = 0,
-    PPX = self.x,
-    PPZ = self.z;
+    PPX = toOld(self.x, self.z).x,
+    PPZ = toOld(self.x, self.z).z;
   // ---------- v219: topların eşitlenmesi (sadece parkın yakınındakiler dinler) ----------
   const BN = { unsub: null, sendT: { f: 0, b: 0 }, moving: { f: !1, b: !1 } };
   const ballOf = (k) => (k === `f` ? FB : BB);
@@ -2328,10 +2362,11 @@ export function installExtras(ctx) {
     // gecikme kadar ileri sar (top herkeste aynı yerde dursun)
     const B = k === `f` ? FBB : BBB;
     for (let tt = lag; tt > 0.0001; tt -= 0.05) ballPhys(b, B, Math.min(0.05, tt), k === `f` ? fbGoal : null);
-    b.m.position.set(b.x, b.y, b.z);
+    b.m.position.set(b.x + 80, b.y, b.z - 80);
   };
   const ballNet = () => {
-    const far = Math.hypot(self.x + 80, self.z - 80);
+    const SP = toOld(self.x, self.z); // v239: eski çerçeve
+    const far = Math.hypot(SP.x + 80, SP.z - 80);
     if (!BN.unsub && far < 90) {
       BN.unsub = [NET.sub(`city/ball/f`, (v) => ballRecv(`f`, v)), NET.sub(`city/ball/b`, (v) => ballRecv(`b`, v))];
     } else if (BN.unsub && far > 130) {
@@ -2349,25 +2384,26 @@ export function installExtras(ctx) {
     }
   };
   const ballsTick = (dt) => {
-    const pvx = (self.x - PPX) / Math.max(dt, 1e-3),
-      pvz = (self.z - PPZ) / Math.max(dt, 1e-3);
-    PPX = self.x;
-    PPZ = self.z;
+    const SP = toOld(self.x, self.z); // v239: eski çerçeve
+    const pvx = (SP.x - PPX) / Math.max(dt, 1e-3),
+      pvz = (SP.z - PPZ) / Math.max(dt, 1e-3);
+    PPX = SP.x;
+    PPZ = SP.z;
     if (Math.hypot(pvx, pvz) < 20) {
       PVX = PVX * 0.6 + pvx * 0.4;
       PVZ = PVZ * 0.6 + pvz * 0.4;
     }
     ballNet();
-    const near = Math.abs(self.x + 80) < 40 && Math.abs(self.z - 80) < 20;
+    const near = Math.abs(SP.x + 80) < 40 && Math.abs(SP.z - 80) < 20;
     if (!near && !BB.held) return;
     FB.cd -= dt;
     if (FB.goalT > 0) {
       FB.goalT -= dt;
       if (FB.goalT <= 0) {
-        Object.assign(FB, { x: FB.home[0], z: FB.home[1], y: 0.6, vx: 0, vy: 0, vz: 0 });
+        Object.assign(FB, { x: FB.home[0], z: FB.home[1], y: PKY + 0.47, vx: 0, vy: 0, vz: 0 });
       }
     }
-    const d = Math.hypot(self.x - FB.x, self.z - FB.z),
+    const d = Math.hypot(SP.x - FB.x, SP.z - FB.z),
       ps = Math.hypot(PVX, PVZ);
     if (d < 0.85 && ps > 0.5 && FB.cd <= 0 && Math.abs(me.y - FB.y) < 1.2) {
       const k = ps > 4.5 ? 1.95 : 1.45,
@@ -2377,8 +2413,8 @@ export function installExtras(ctx) {
       FB.vz = dz * ps * k + PVZ * 0.2;
       FB.vy = ps > 4.5 ? 3.2 : 1.2;
       FB.cd = 0.35;
-      FB.x = self.x + dx * 0.8;
-      FB.z = self.z + dz * 0.8;
+      FB.x = SP.x + dx * 0.8;
+      FB.z = SP.z + dz * 0.8;
       thud(0.15);
       ballSend(`f`);
     }
@@ -2390,39 +2426,41 @@ export function installExtras(ctx) {
       if (M3) {
         M3.root.updateMatrixWorld(!0);
         const p = M3.hand.getWorldPosition(new V());
-        hx = p.x;
+        const q = toOld(p.x, p.z);
+        hx = q.x;
         hy = p.y;
-        hz = p.z;
+        hz = q.z;
       } else {
-        hx = self.x;
+        hx = SP.x;
         hy = me.y + 1.1;
-        hz = self.z;
+        hz = SP.z;
       }
       const t = NOW() / 1e3,
         mv = ps > 0.4;
-      BB.x = hx + (mv ? Math.sin(self.camYaw) * -0.1 : 0);
+      BB.x = hx + (mv ? Math.sin(yawOld(self.camYaw)) * -0.1 : 0);
       BB.z = hz;
       BB.y = mv ? PKY + BB.r + Math.abs(Math.sin(t * 7)) * (hy - PKY - 0.1) : hy;
-      BB.m.position.set(BB.x, BB.y, BB.z);
+      BB.m.position.set(BB.x + 80, BB.y, BB.z - 80);
       BB.m.rotation.x += dt * 4;
-      if (Math.abs(self.x + 80) > 9.2 || Math.abs(self.z - 80) > 8.2) {
+      if (Math.abs(SP.x + 80) > 9.2 || Math.abs(SP.z - 80) > 8.2) {
         BB.held = !1;
         toast(`🏀 Top sahada kaldı`);
-        BB.x = CL(self.x, BBB.x0 + 0.3, BBB.x1 - 0.3);
-        BB.z = CL(self.z, BBB.z0 + 0.3, BBB.z1 - 0.3);
+        BB.x = CL(SP.x, BBB.x0 + 0.3, BBB.x1 - 0.3);
+        BB.z = CL(SP.z, BBB.z0 + 0.3, BBB.z1 - 0.3);
         BB.vx = BB.vz = 0;
         ballSend(`b`, { h: `` });
       }
     } else if (BB.remoteHold) {
       // v219: topu başka oyuncu sürüyor — onun elinde göster
       const f = ctx.figOf(BB.remoteHold);
-      if (!f || Math.abs(f.x + 80) > 10 || Math.abs(f.z - 80) > 9) BB.remoteHold = null;
+      const fo = f ? toOld(f.x, f.z) : null;
+      if (!f || Math.abs(fo.x + 80) > 10 || Math.abs(fo.z - 80) > 9) BB.remoteHold = null;
       else {
         const t = NOW() / 1e3;
-        BB.x = f.x;
-        BB.z = f.z;
+        BB.x = fo.x;
+        BB.z = fo.z;
         BB.y = PKY + BB.r + Math.abs(Math.sin(t * 7)) * 0.9;
-        BB.m.position.set(BB.x, BB.y, BB.z);
+        BB.m.position.set(BB.x + 80, BB.y, BB.z - 80);
       }
     } else if (BB.fly) {
       const F = BB.fly;
@@ -2431,7 +2469,7 @@ export function installExtras(ctx) {
       BB.x = F.x0 + (F.x1 - F.x0) * k;
       BB.z = F.z0 + (F.z1 - F.z0) * k;
       BB.y = F.y0 + (F.y1 - F.y0) * k + F.apex * 4 * k * (1 - k);
-      BB.m.position.set(BB.x, BB.y, BB.z);
+      BB.m.position.set(BB.x + 80, BB.y, BB.z - 80);
       BB.m.rotation.z -= dt * 8;
       if (k >= 1) {
         BB.fly = null;
@@ -2481,17 +2519,18 @@ export function installExtras(ctx) {
     ballSend(`b`, { h: ``, fl: [F.T, F.x0, F.y0, F.z0, F.x1, F.z1, F.y1, F.apex, F.make ? 1 : 0, F.pts, F.ra].map((v) => Math.round(v * 1000) / 1000).join(`,`) });
   };
   const bbShoot = () => {
+    const SP = toOld(self.x, self.z); // v239: eski çerçeve
     if (!BB.held || JP.t >= 0) return;
-    const ay = self.camYaw + Math.PI, // kameranın baktığı yön
+    const ay = yawOld(self.camYaw) + Math.PI, // kameranın baktığı yön (eski çerçevede)
       fx = Math.sin(ay),
       fz = Math.cos(ay);
     try {
-      me.faceYaw?.(ay); // avatar da şut yönüne döner
+      me.faceYaw?.(ay + AK.ry); // avatar da şut yönüne döner (dünya yönü)
     } catch {}
     let best = null;
     for (const h of HOOPS) {
-      const dx = h[0] - self.x,
-        dz = h[1] - self.z,
+      const dx = h[0] - SP.x,
+        dz = h[1] - SP.z,
         d = Math.hypot(dx, dz),
         err = Math.abs(WR(Math.atan2(dx, dz) - ay));
       if (!best || err < best.err) best = { h, d, err };
@@ -2520,8 +2559,8 @@ export function installExtras(ctx) {
       // ıska: top baktığım yöne gider, sahada kalır
       const L = CL(d, 3, 8);
       F = {
-        x1: CL(self.x + fx * L, BBB.x0 + 0.4, BBB.x1 - 0.4),
-        z1: CL(self.z + fz * L, BBB.z0 + 0.4, BBB.z1 - 0.4),
+        x1: CL(SP.x + fx * L, BBB.x0 + 0.4, BBB.x1 - 0.4),
+        z1: CL(SP.z + fz * L, BBB.z0 + 0.4, BBB.z1 - 0.4),
         y1: PKY + 1.1,
         make: !1,
         pts: 0,
@@ -2536,9 +2575,11 @@ export function installExtras(ctx) {
   const BB_STEAL_R = 1.45;
   const bbHolderFig = () => (BB.remoteHold ? ctx.figOf(BB.remoteHold) : null);
   const bbSteal = () => {
+    const SP = toOld(self.x, self.z); // v239: eski çerçeve
     const f = bbHolderFig();
     if (!f || BB.cd > 0) return;
-    if (Math.hypot(f.x - self.x, f.z - self.z) > BB_STEAL_R + 0.3) return;
+    const fo = toOld(f.x, f.z);
+    if (Math.hypot(fo.x - SP.x, fo.z - SP.z) > BB_STEAL_R + 0.3) return;
     BB.cd = 1.2;
     if (Math.random() < 0.45) {
       BB.remoteHold = null;
@@ -2551,16 +2592,17 @@ export function installExtras(ctx) {
     } else toast(`🏀 Kaçırdın!`);
   };
   const bbJump = () => {
+    const SP = toOld(self.x, self.z); // v239: eski çerçeve
     if (BB.cd > 0) return;
     BB.cd = 0.9;
     if (JP.t < 0) hop(0.55, 0.6); // v223: tek sıçrayış
     const F = BB.fly;
     if (!F || BB.flyBy === ctx.uid) return;
     // top henüz yükselirken ve elimin yetişeceği yerdeyse blok
-    const d = Math.hypot(BB.x - self.x, BB.z - self.z);
+    const d = Math.hypot(BB.x - SP.x, BB.z - SP.z);
     const reach = me.y + 3.1;
     if (F.t < F.T * 0.55 && d < 1.6 && BB.y < reach) {
-      const a = Math.atan2(BB.z - self.z, BB.x - self.x);
+      const a = Math.atan2(BB.z - SP.z, BB.x - SP.x);
       BB.fly = null;
       BB.flyBy = null;
       BB.vx = Math.cos(a) * 3.2;
@@ -2772,10 +2814,13 @@ export function installExtras(ctx) {
       }
       const h = gH(self.x, self.z),
         vg = (h - SK.y) / Math.max(dt, 1e-3);
-      const lz = self.z - 80,
-        lx = self.x + 80,
+      // v239: rampa yönü parkın eski çerçevesinde (park döndürülmüş olabilir)
+      const so = toOld(self.x, self.z),
+        lz = so.z - 80,
+        lx = so.x + 80,
+        dzo = Math.cos(yawOld(SK.yaw)),
         up = lx >= 11 && lx <= 29 ? (lz <= -7 && lz >= -9.9 ? -1 : lz >= 7 && lz <= 9.9 ? 1 : 0) : 0;
-      if (up && h > PKY + 1.42 && dz * up > 0.55 && SK.sp > 2.2) {
+      if (up && h > PKY + 1.42 && dzo * up > 0.55 && SK.sp > 2.2) {
         SK.air = !0;
         SK.qp = !0;
         SK.vy = Math.min(SK.sp * 1.1, 12.5);
@@ -2783,7 +2828,11 @@ export function installExtras(ctx) {
         SK.spin = 0;
         SK.flip = 0;
         SK.y = h;
-        self.z = 80 + up * 9.55;
+        {
+          const np = toNew(so.x, 80 + up * 9.55); // rampanın üst kenarı (eski çerçeve → dünya)
+          self.x = np.x;
+          self.z = np.z;
+        }
       } else if (h < SK.y - 0.12 && SK.pvy > 1.2) {
         SK.air = !0;
         SK.qp = !1;
@@ -3514,20 +3563,21 @@ export function installExtras(ctx) {
     let lbl = ``,
       fn = null;
     if (!HX.on && !RF.fall && !RF.down && !ctx.driving()) {
-      const dk = Math.hypot(self.x - KIOSK[0], self.z - KIOSK[1]);
+      const SP = toOld(self.x, self.z); // v239: aktivite parkının eski çerçevesi
+      const dk = Math.hypot(SP.x - KIOSK[0], SP.z - KIOSK[1]);
       if (SK.on || GX.on) {
         // v223: 🚪 İn düğmesi sol üstte, altın miktarının altında (CityScreen, arabalardaki gibi)
       } else if (BB.held) {
         // v221: top elimdeyken / sahada top yakınımdayken basket düğmeleri kaykaydan önce gelir
         lbl = `🏀 Şut at`;
         fn = bbShoot;
-      } else if (bbHolderFig() && Math.hypot(bbHolderFig().x - self.x, bbHolderFig().z - self.z) < BB_STEAL_R && !ctx.guest) {
+      } else if (bbHolderFig() && Math.hypot(toOld(bbHolderFig().x, bbHolderFig().z).x - SP.x, toOld(bbHolderFig().x, bbHolderFig().z).z - SP.z) < BB_STEAL_R && !ctx.guest) {
         lbl = `🏀 Elinden al`;
         fn = bbSteal;
-      } else if (BB.fly && BB.flyBy && BB.flyBy !== ctx.uid && BB.fly.t < BB.fly.T * 0.55 && Math.hypot(self.x - BB.x, self.z - BB.z) < 3 && !ctx.guest) {
+      } else if (BB.fly && BB.flyBy && BB.flyBy !== ctx.uid && BB.fly.t < BB.fly.T * 0.55 && Math.hypot(SP.x - BB.x, SP.z - BB.z) < 3 && !ctx.guest) {
         lbl = `🖐️ Zıpla`;
         fn = bbJump;
-      } else if (!BB.fly && !BB.remoteHold && Math.hypot(self.x - BB.x, self.z - BB.z) < 1.8 && BB.cd <= 0) {
+      } else if (!BB.fly && !BB.remoteHold && Math.hypot(SP.x - BB.x, SP.z - BB.z) < 1.8 && Math.abs(me.y - BB.y) < 2.5 && BB.cd <= 0) {
         lbl = `🏀 Topu al`;
         fn = () => {
           BB.held = !0;

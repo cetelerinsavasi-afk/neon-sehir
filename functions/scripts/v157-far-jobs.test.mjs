@@ -19,7 +19,7 @@ function setup() {
   return { db, clock, ops: jobs.ops };
 }
 const runOne = async (ops, clock, vid, range) => {
-  const r = await ops.jobStart('u', { vehicleId: vid, range, x: 0, z: 0 });
+  const r = await ops.jobStart('u', { map: 2, vehicleId: vid, range, x: 0, z: 0 });
   clock.t += r.run.par * 1000;
   return { r, d: await ops.jobDone('u', { vehicleId: vid, runId: r.run.id, t: r.run.par, hits: 0 }) };
 };
@@ -36,13 +36,13 @@ test('v157: tır şehir içi günde 5, uzak günde 2 — sayaçlar ayrı', async
   await db.doc('users/u').set({ gold: 0 });
   await db.doc('vehicles/t').set({ ownerId: 'u', catalogId: 11, lifeDays: 20 });
   for (let i = 0; i < 5; i++) await runOne(ops, clock, 't', 'near');
-  await assert.rejects(ops.jobStart('u', { vehicleId: 't', range: 'near' }), /job-limit/);
+  await assert.rejects(ops.jobStart('u', { map: 2, vehicleId: 't', range: 'near' }), /job-limit/);
   const f1 = await runOne(ops, clock, 't', 'far');
   assert.equal(f1.r.run.far, true);
   assert.equal(f1.r.run.task.far, true);
   assert.equal(f1.d.left, 1);
   await runOne(ops, clock, 't', 'far');
-  await assert.rejects(ops.jobStart('u', { vehicleId: 't', range: 'far' }), /job-limit/);
+  await assert.rejects(ops.jobStart('u', { map: 2, vehicleId: 't', range: 'far' }), /job-limit/);
   const u = (await db.doc('users/u').get()).data();
   assert.equal(u.jobs.n.tir, 5);
   assert.equal(u.jobs.n.tir_uzak, 2);
@@ -53,7 +53,7 @@ test('v157: uzak tır ortalama ~3 kat, uzak otobüs ~1,5 kat kazandırır; uzak 
   await db.doc('users/u').set({ gold: 0 });
   await db.doc('vehicles/t').set({ ownerId: 'u', catalogId: 11, lifeDays: 20 });
   await db.doc('vehicles/b').set({ ownerId: 'u', catalogId: 12, lifeDays: 20 });
-  const r = await ops.jobStart('u', { vehicleId: 't', range: 'far' });
+  const r = await ops.jobStart('u', { map: 2, vehicleId: 't', range: 'far' });
   await assert.rejects(ops.jobDone('u', { vehicleId: 't', runId: r.run.id, t: 30, hits: 0 }), /too-fast/);
   // ortalamalar (çok sayıda plan): kazanç = avg × mul × performans
   let tir = 0;
@@ -62,10 +62,10 @@ test('v157: uzak tır ortalama ~3 kat, uzak otobüs ~1,5 kat kazandırır; uzak 
   assert.equal(planJob('otobus', { x: 0, z: 0 }, true).mul, JOBS.otobus.farMul);
   // otobüs: günde 1 şehir içi + 1 uzun yol
   await runOne(ops, clock, 'b', 'near');
-  await assert.rejects(ops.jobStart('u', { vehicleId: 'b', range: 'near' }), /job-limit/);
+  await assert.rejects(ops.jobStart('u', { map: 2, vehicleId: 'b', range: 'near' }), /job-limit/);
   const f = await runOne(ops, clock, 'b', 'far');
   assert.ok(f.d.total > 10000, `uzun yol kazancı ${f.d.total}`);
-  await assert.rejects(ops.jobStart('u', { vehicleId: 'b', range: 'far' }), /job-limit/);
+  await assert.rejects(ops.jobStart('u', { map: 2, vehicleId: 'b', range: 'far' }), /job-limit/);
 });
 
 test('v157: uzak otobüs yakın otogardan kalkar; taksi gibi diğer işlerde uzak yok', () => {

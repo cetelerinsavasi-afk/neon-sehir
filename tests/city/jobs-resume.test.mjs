@@ -55,7 +55,7 @@ test('otobüs 3 durak → sayfa yenilendi → aynı iş 4. duraktan sürer, yeni
   await flush();
   for (let k = 0; k < 3; k++) serveStop(r1, eng1, k);
   assert.deepEqual(calls1, ['jobStart']);
-  const saved = JSON.parse(mem.get('ns_jobRun_v1'));
+  const saved = JSON.parse(mem.get('ns_jobRun_v2'));
   assert.equal(saved.st.idx, 3, '3 durak kaydedildi');
   const onboard = saved.st.onboard;
 
@@ -72,7 +72,7 @@ test('otobüs 3 durak → sayfa yenilendi → aynı iş 4. duraktan sürer, yeni
   for (let k = 3; k < BUS_STOPS.length; k++) serveStop(r2, eng2, k);
   await flush();
   assert.deepEqual(calls2, ['jobDone'], 'iş bitince aynı iş ödendi');
-  assert.equal(mem.has('ns_jobRun_v1'), false, 'kayıt silindi');
+  assert.equal(mem.has('ns_jobRun_v2'), false, 'kayıt silindi');
 });
 
 test('başka araçla ya da iş bırakılınca kayıt devam ettirilmez', async () => {
@@ -85,9 +85,9 @@ test('başka araçla ya da iş bırakılınca kayıt devam ettirilmez', async ()
   await flush();
   serveStop(r, eng, 0);
   r.stop(true);
-  assert.equal(mem.has('ns_jobRun_v1'), false);
+  assert.equal(mem.has('ns_jobRun_v2'), false);
   // eski kayıt elle konsa bile başka araçta kullanılmaz
-  mem.set('ns_jobRun_v1', JSON.stringify({ vid: 'bus1', at: Date.now() / 1000, run: RUN, st: { idx: 2 } }));
+  mem.set('ns_jobRun_v2', JSON.stringify({ vid: 'bus1', at: Date.now() / 1000, run: RUN, st: { idx: 2 } }));
   const calls2 = [];
   const r2 = runner(calls2, fakeEngine());
   r2.setVehicle({ id: 'bus2', catalogId: 12, job: 'otobus' });

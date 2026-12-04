@@ -6,17 +6,20 @@
 // [x, z, y(yükseklik), etiket]
 // =============================================================================
 import { shoreX, coastH } from '../coastShape.js';
+import { cityEdgeH } from '../organik/edge.js'; // v239
 export { shoreX, coastH };
 
+// v239: organik şehirde otoyol ağzı (doğu kenarı) şehrin platosunda, ~10,6 m yükseklikte — otoyol oradan düz
+// çıkar, gişeden sonra eskisi gibi (550'de 11 m) devam eder
 export const CTRL = [
-  [150, -140, 0],
-  [200, -140, 0],
-  [245, -140, 0, 'gise'],
-  [280, -140, 0],
-  [315, -143, 0.5],
-  [352, -162, 1.5],
-  [400, -200, 3],
-  [470, -260, 7],
+  [150, -140, 10.6],
+  [200, -140, 10.6],
+  [245, -140, 10.6, 'gise'],
+  [280, -140, 10.6],
+  [315, -143, 10.6],
+  [352, -162, 10.6],
+  [400, -200, 10.6],
+  [470, -260, 10.8],
   [550, -300, 11],
   [630, -360, 9],
   [690, -440, 6, 'gol'],
@@ -319,6 +322,10 @@ const RIDGE = (() => {
   return { x: a.x, z: a.z, nx: a.tx, nz: a.tz }; // sırt çizgisi yola dik → normali yol yönü
 })();
 
+// v239 — organik şehrin kenar yüksekliği (şehir kurulunca organik/cityOrganic.js verir). Şehrin dışındaki
+// arazi kenarda bu yüksekliğe oturur, 160 m içinde doğal haline döner (kuzey / doğu kenarı platoda).
+const CITY_EDGE = cityEdgeH;
+const edgeAt = (x, z) => CITY_EDGE(Math.max(CITY_RECT.x0, Math.min(CITY_RECT.x1, x)), Math.max(CITY_RECT.z0, Math.min(CITY_RECT.z1, z)));
 function cityDist(x, z) {
   const dx = Math.max(CITY_RECT.x0 - x, 0, x - CITY_RECT.x1);
   const dz = Math.max(CITY_RECT.z0 - z, 0, z - CITY_RECT.z1);
@@ -339,7 +346,13 @@ function naturalH0(x, z) {
   const dc = cityDist(x, z);
   // v229: şehir dikdörtgeninin içindeki deniz (marina, liman önü) — eskiden −0,5 (suyun üstü) → teknelerin
   // arasına kum dolmuştu; rıhtımın (z 104 + 2,9) ötesi deniz tabanı
-  if (dc <= 0) return z > 107.5 ? Math.max(-6, -3 - (z - 104) * 0.2) : -0.5;
+  if (dc <= 0) {
+    if (z > 107.5) return Math.max(-6, -3 - (z - 104) * 0.2);
+    // v239: şehrin içinde dış arazi organik zeminin 0,4 m altında: yakında şehrin kendi (ayrıntılı) zemini örter,
+    // uzakta (ayrıntılı kareler çizilmezken) şehrin tepeleri / yokuşları bu seyrek araziyle görünür
+    if (CITY_EDGE) return edgeAt(x, z) - 0.4;
+    return -0.5;
+  }
   const amp = ss(0, 260, dc);
   let h = fbm(x / 230, z / 230) * 26 * amp + fbm(x / 60 + 7, z / 60) * 4 * amp;
   h += amp * 6;
@@ -353,6 +366,9 @@ function naturalH0(x, z) {
   // kenarlarda çevreleyen dağlar (harita sınırı görünmesin)
   const de = Math.min(TERRAIN.x1 - x, z - TERRAIN.z0); // batı kenarı deniz: dağ yok
   h += 260 * (1 - ss(0, 520, de)) * (0.7 + 0.3 * fbm(x / 150, z / 150, 3)) * ss(60, 420, dc);
+  // v239: şehrin kenarına oturan geçiş (kenarda şehir zemini, 160 m'de doğal arazi)
+  // kenarın hemen dışında şehir zemini üstte kalsın (üst üste binen 3 m'lik şeritte titreme olmasın)
+  if (CITY_EDGE && dc < 160) h += edgeAt(x, z) * (1 - ss(0, 160, dc)) - 0.3 * (1 - ss(0, 6, dc));
   // göl çanağı
   const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
   h = Math.min(h, LAKE.y - 7 + Math.max(0, dl - LAKE.r * 0.7) * 0.32);

@@ -5,6 +5,11 @@
 // Oyunun eski düz harita resminin yerine geçebilecek şekilde tasarlandı.
 // =============================================================================
 import { R, TERRAIN, LAKE, RIVER, TOWN, fromTown, frameAt, TAGS, LEN, shoreX, desertK } from './route.js';
+// v239: organik şehir (yollar, parseller, zemin)
+import { RD as ORG_RD, lotCorners as orgCorners } from '../organik/terrain.js';
+import { SANAYI as ORG_SANAYI, WALKWAYS as ORG_WALK, BOUNDS as OBOUNDS } from '../organik/plan.js';
+import { groundAt as orgGround, prepareLots as orgPrep } from '../organik/gridCore.js';
+const orgLots = () => orgPrep().lots;
 import { COAST_X, KORDON_X, OUTER, COAST_Z } from '../cityLayout.js';
 import { DECKS, BEACH_POIS } from '../coast.js';
 import { fromPad } from './roadsideGeo.js';
@@ -445,6 +450,58 @@ function drawPin(g, x, y, r, color, key, small) {
   g.restore();
 }
 
+// v239 — organik şehrin mini harita / büyük harita katmanı (dünya birimiyle çizilir: g dünya → piksel dönüşümünde)
+function drawOrganicCity(g, PAL) {
+  // kara: hafif yükseklik gölgesi (tepeler koyu)
+  for (let z = OBOUNDS.z0; z < OBOUNDS.z1; z += 4) {
+    for (let x = OBOUNDS.x0; x < OBOUNDS.x1; x += 4) {
+      const h = orgGround(x + 2, z + 2);
+      const dx = orgGround(x + 4, z + 2) - orgGround(x, z + 2);
+      const k = Math.max(0, Math.min(1, h / 16));
+      const sh = Math.max(-0.25, Math.min(0.25, -dx * 0.15));
+      g.fillStyle = `rgb(${Math.round(223 - k * 30 + sh * 120)},${Math.round(231 - k * 22 + sh * 120)},${Math.round(207 - k * 40 + sh * 120)})`;
+      g.fillRect(x, z, 4.3, 4.3);
+    }
+  }
+  const strokeRoad = (r, wid, col) => {
+    g.strokeStyle = col;
+    g.lineWidth = wid;
+    g.lineJoin = 'round';
+    g.lineCap = r.loop ? 'butt' : 'round';
+    g.beginPath();
+    r.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z)));
+    if (r.loop) g.closePath();
+    g.stroke();
+  };
+  ORG_RD.forEach((r) => strokeRoad(r, r.w + r.sw * 2, PAL.roadEdge || '#cfc8ba'));
+  ORG_RD.forEach((r) => strokeRoad(r, r.w, PAL.road));
+  ORG_RD.forEach((r) => r.median && strokeRoad(r, r.median, '#b9d7a2'));
+  ORG_RD.filter((r) => r.circle).forEach((r) => {
+    g.fillStyle = '#b9d7a2';
+    g.beginPath();
+    g.arc(r.circle.x, r.circle.z, r.circle.r - r.half, 0, PI * 2);
+    g.fill();
+  });
+  g.fillStyle = '#d6d3cb';
+  g.fillRect(ORG_SANAYI.x0, ORG_SANAYI.z0, ORG_SANAYI.x1 - ORG_SANAYI.x0, ORG_SANAYI.z1 - ORG_SANAYI.z0);
+  ORG_RD.filter((r) => r.inner).forEach((r) => strokeRoad(r, r.w, PAL.road));
+  ORG_WALK.forEach((w) => {
+    g.fillStyle = '#e8e1d2';
+    g.fillRect(w.x0, w.z0, w.x1 - w.x0, w.z1 - w.z0);
+  });
+  orgLots().forEach((l) => {
+    const c4 = orgCorners(l);
+    g.beginPath();
+    c4.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z)));
+    g.closePath();
+    g.fillStyle = l.type === 'park' || l.parklet ? PAL.park : l.type === 'stadyum' ? '#cfe5c0' : l.dist === 'tepe' ? '#e4e9d2' : PAL.block;
+    g.fill();
+    g.strokeStyle = PAL.blockEdge;
+    g.lineWidth = 0.6;
+    g.stroke();
+  });
+}
+
 export function createMap({ city, cityExtraLots, solids, citySolidCount, town, sample, lotTypes, vendors, extraBld = [], roadside = null, park = null, extraPois = [] }) {
   // --- 1) BÖLGE katmanı: arazi gölgelendirmesi (kabartma) + su ---------------------------
   const WS = 0.25;
@@ -524,12 +581,17 @@ export function createMap({ city, cityExtraLots, solids, citySolidCount, town, s
     g.fillRect(liman.mx - liman.bw / 2, 104, liman.bw, 18);
     g.fillStyle = '#c9c3b6';
     g.fillRect(liman.mx - liman.bw / 2, 104, liman.bw, 0.6);
+    if (city.organic) {
+      // v239: ORGANİK ŞEHİR — kara (çim), yollar (kaldırım + asfalt + refüj), sanayi sitesi, yaya yolları, parseller
+      drawOrganicCity(g, PAL);
+    } else {
     // yollar: asfalt alanı beyaz, üstüne bloklar
     g.fillStyle = PAL.road;
     g.fillRect(COAST_X, OUTER.z0, OUTER.x1 - COAST_X, COAST_Z + 2 - OUTER.z0);
     g.fillRect(OUTER.x1 - 2, -144, 18, 8); // otoyol ağzı
+    }
     // bloklar
-    cityLots.forEach((l) => {
+    if (!city.organic) cityLots.forEach((l) => {
       const x0 = l.mx - l.bw / 2;
       const z0 = l.mz - l.bd / 2;
       g.fillStyle = PAL.blockEdge;
@@ -621,6 +683,7 @@ export function createMap({ city, cityExtraLots, solids, citySolidCount, town, s
       g.fillRect(lm.mx - lm.bw / 2 + 4 + (k % 7) * 9, 108 + Math.floor(k / 7) * 4, 7.5, 2.6);
     }
     // şerit çizgileri (kesikli, açık)
+    if (!city.organic) {
     g.strokeStyle = '#e4dfd3';
     g.lineWidth = 0.35;
     g.setLineDash([2.2, 2.8]);
@@ -645,6 +708,7 @@ export function createMap({ city, cityExtraLots, solids, citySolidCount, town, s
       g.lineWidth = 0.6;
       g.strokeRect(l.mx - l.bw / 2, l.mz - l.bd / 2, l.bw, l.bd);
     });
+    }
   }
 
   // --- 3) KASABA katmanı (dünyaya hizalı, 3 px/m) ----------------------------------------
@@ -805,7 +869,7 @@ export function createMap({ city, cityExtraLots, solids, citySolidCount, town, s
   if (roadside) places.push(...roadside.pads.filter((pd) => pd.village).map((pd) => ({ x: pd.mx, z: pd.mz - 64, name: pd.name, cls: 'poi', min: 0.15 })));
   if (pistG) places.push({ ...pistG.label, name: PIST_PLAN.name.toLocaleUpperCase('tr-TR'), cls: 'poi', min: 0.12, max: 0.9 });
   // v220: kıyafetçilerin olduğu dükkânlar sokağı — mini haritada da yazar
-  const MINI_PLACES = [{ x: 100, z: 60, name: 'MAĞAZALAR' }];
+  const MINI_PLACES = city.organic ? [{ x: 86, z: 51, name: 'ÇARŞI' }] : [{ x: 100, z: 60, name: 'MAĞAZALAR' }]; // v239
   places.push(...MINI_PLACES.map((p) => ({ ...p, cls: 'poi', min: 0.45 })));
 
   // --- ÇİZİM ----------------------------------------------------------------------------------
@@ -952,8 +1016,33 @@ export function createMap({ city, cityExtraLots, solids, citySolidCount, town, s
         g.fillText(txt, 0, 0);
         g.restore();
       };
-      STREETS_X.forEach(([z, n], i) => put(i % 2 ? -60 : 60, z, n, true));
-      STREETS_Z.forEach(([x, n], i) => put(x, i % 2 ? -80 : 0 + (i % 3) * 30 - 20, n, false));
+      if (city.organic) {
+        // v239: organik şehrin sokak adları — yolun ortasında, yol yönünde
+        ORG_RD.forEach((r) => {
+          if (r.id === 'otoyol' || r.circle) return;
+          (r.id === 'cevre' ? [0.06, 0.3, 0.55, 0.82] : [0.5]).forEach((f) => {
+            const pt = r.pts[Math.floor(r.pts.length * f)];
+            const nm = r.id === 'cevre' ? (pt.z < -160 ? 'Kuzey Sahil Yolu' : pt.x < -100 ? 'Sahil Bulvarı' : pt.z > 80 ? 'Marina Caddesi' : 'Doğu Çevre Yolu') : r.name;
+            const p = scr(pt.x, pt.z);
+            if (!inView(p, -10)) return;
+            g.save();
+            g.translate(p[0], p[1]);
+            let a = rot + Math.atan2(pt.dz, pt.dx);
+            while (a > PI / 2) a -= PI;
+            while (a < -PI / 2) a += PI;
+            g.rotate(a);
+            g.lineWidth = 3 * dpr;
+            g.strokeStyle = 'rgba(255,255,255,0.95)';
+            g.strokeText(nm, 0, 0);
+            g.fillStyle = '#6a6458';
+            g.fillText(nm, 0, 0);
+            g.restore();
+          });
+        });
+      } else {
+        STREETS_X.forEach(([z, n], i) => put(i % 2 ? -60 : 60, z, n, true));
+        STREETS_Z.forEach(([x, n], i) => put(x, i % 2 ? -80 : 0 + (i % 3) * 30 - 20, n, false));
+      }
     }
     // ikonlar
     if (icons) {
