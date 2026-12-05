@@ -15,6 +15,7 @@ import { limit, orderBy } from 'firebase/firestore';
 import { fmtClock, fmtCountdown, fmtDateTime, istDateKey, istHour, istMidnight, nextWindowStart, useDocData, useGang, useGangAction, useNow, slotIdOf, useQueryData } from '../GangContext';
 import { AmountInput, Bar, BetPair, Btn, Card, Confirm, Deadline, Empty, Logo, Sheet, Stat, fmtTimer } from '../ui';
 import DiceRoller from '../DiceRoller';
+import { useWeapons } from '../../../hooks/useWeapons'; // v243: savaş hakkı şeridinde silah gücü
 import { IntelDecisionPanel, VoteCard } from '../shared';
 import { GANG_RULES, INTEL_LEADERS, INTEL_LOGO, INTEL_NAME, LEADERS, appRankLabel, fmt, productOf } from '../gangConstants';
 import { TRADE_COUNTDOWN_WINDOW_MS, nextTradeSunday } from '../tradeSchedule';
@@ -436,11 +437,18 @@ function VsBar({ def, atk, extra }) {
   );
 }
 
+// v243: hakkı varken silah gücü de yazar — sunucudaki getMaxWeaponPower ile aynı kural
+// (satışta olan / ömrü bitmiş silah sayılmaz; bkz. MekanlarScreen/SoygunTab)
 function WindowBanner({ slot }) {
   const { used, next, now } = slot;
+  const { weapons, loading } = useWeapons();
+  const power = weapons.reduce((max, w) => (!w.listed && (w.lifeDays ?? 20) > 0 ? Math.max(max, Number(w.power) || 0) : max), 0);
   return (
     <div className={`gx-window${used ? ' used' : ''}`}>
-      <span>{used ? '✓ Savaştın' : '⚔️ 1 savaş hakkın var'}</span>
+      <span>
+        {used ? '✓ Savaştın' : '⚔️ 1 savaş hakkın var'}
+        {!used && !loading && <span className={`gx-window-power${power > 0 ? '' : ' zero'}`}> · 🔫 Silah gücün: {fmt(power)}</span>}
+      </span>
       <span className="dim">⏱ {fmtCountdown(next - now)}</span>
     </div>
   );

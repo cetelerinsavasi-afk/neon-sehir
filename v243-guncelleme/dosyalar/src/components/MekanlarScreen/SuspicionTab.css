@@ -1,0 +1,182 @@
+.suspicion-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.suspicion-current {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text-dim);
+}
+
+.suspicion-current strong {
+  color: var(--neon-pink);
+}
+
+.suspicion-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.suspicion-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.suspicion-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #05070c;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  opacity: 0.6;
+}
+
+.suspicion-card.available {
+  opacity: 1;
+  border-color: var(--neon-cyan);
+}
+
+.suspicion-card-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.suspicion-card-emoji {
+  font-size: 24px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.suspicion-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.suspicion-card-name {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.suspicion-card-meta {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.suspicion-card-btn {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--neon-cyan);
+  background: rgba(0, 229, 255, 0.08);
+  color: var(--neon-cyan);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.suspicion-card-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.suspicion-card-cooldown {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.suspicion-card-countdown {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.suspicion-card-note {
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.suspicion-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--neon-pink);
+}
+
+/* v67 — yetersiz altın */
+.suspicion-card-btn.poor,
+.suspicion-card-btn.poor:disabled {
+  background: rgba(255, 95, 109, 0.12);
+  border-color: rgba(255, 95, 109, 0.6);
+  color: #ff8a95;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+/* v141 — Kafe & Bar harcama çubuğu */
+.suspicion-card.cafe-card:not(.used) {
+  opacity: 1;
+}
+.cafe-main,
+.cafe-info {
+  flex: 1;
+}
+.cafe-bar {
+  display: block;
+  height: 7px;
+  margin-top: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.cafe-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ffb347, #39ff88);
+  transition: width 0.3s;
+}
+.cafe-amount {
+  font-size: 10px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.cafe-card .suspicion-card-btn:disabled {
+  border-color: var(--panel-border);
+  color: var(--text-dim);
+  background: transparent;
+}
+
+/* v243 — basınca "✓ Tamamlandı" (2,5 sn, tekrar basılamaz), sonra kart sayaca geçer */
+.suspicion-card.done {
+  border-color: #39ff88;
+  animation: suspicion-done-fade 2.5s ease-in forwards;
+}
+.suspicion-card-btn.done,
+.suspicion-card-btn.done:disabled {
+  border-color: #39ff88;
+  background: rgba(57, 255, 136, 0.14);
+  color: #39ff88;
+  opacity: 1;
+  cursor: default;
+  pointer-events: none;
+}
+@keyframes suspicion-done-fade {
+  0%, 70% { opacity: 1; }
+  100% { opacity: 0.55; }
+}

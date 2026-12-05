@@ -1,0 +1,494 @@
+/* onboarding-btn — App.jsx'te .map-chatsapp-btn ile BİREBİR aynı
+   boyut/konumda, ama sol altta (aynadaki gibi). */
+.onboarding-btn {
+  position: fixed;
+  left: 16px;
+  bottom: calc(104px + env(safe-area-inset-bottom));
+  z-index: 20;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  color: var(--neon-yellow);
+  font-size: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 0 18px rgba(255, 210, 63, 0.2);
+  transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.onboarding-btn:hover {
+  border-color: var(--neon-yellow);
+  transform: scale(1.05);
+}
+
+.onboarding-btn:active {
+  transform: scale(0.96);
+}
+
+/* Görevler bitene kadar dikkat çekici, sürekli nabız gibi atan bir buton
+   olsun istendi — ödül alındıktan sonra normale döner. */
+.onboarding-btn-attention {
+  animation: onboarding-btn-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes onboarding-btn-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 12px rgba(255, 210, 63, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 26px rgba(255, 210, 63, 0.85);
+  }
+}
+
+/* Tüm görevler tamamlanmış, onay bekliyor (15/15) — yeşile dönen, daha
+   da belirgin bir vurgu. Kullanıcı revizesi: artık altın ödülü YOK, bu
+   yüzden sarı/altın temadan yeşil "tamamlandı" temasına geçildi. */
+.onboarding-btn-reward-ready {
+  border-color: #2ecc71;
+  animation: onboarding-btn-pulse-done 1s ease-in-out infinite;
+}
+
+@keyframes onboarding-btn-pulse-done {
+  0%,
+  100% {
+    box-shadow: 0 0 14px rgba(46, 204, 113, 0.5);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(46, 204, 113, 1);
+    transform: scale(1.08);
+  }
+}
+
+.onboarding-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--neon-pink);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--bg, #070a12);
+}
+
+.onboarding-panel-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.onboarding-panel {
+  width: 100%;
+  max-width: 420px;
+  max-height: 82vh;
+  background: var(--bg);
+  border: 1px solid var(--panel-border);
+  border-bottom: none;
+  border-radius: 20px 20px 0 0;
+  padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: onboarding-panel-slide-up 0.25s ease;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.5);
+}
+
+@keyframes onboarding-panel-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.onboarding-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.onboarding-panel-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--neon-yellow);
+}
+
+.onboarding-panel-close {
+  background: transparent;
+  border: 1px solid var(--panel-border);
+  color: var(--text);
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.onboarding-panel-body {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* --- Sıralı görev listesi: kilitli/aktif/tamamlandı görsel durumları,
+   birbirine bağlı dikey bir "timeline" olarak. Amaç: açıklayıcı yazıya
+   gerek kalmadan, tasarımın kendisi ilerlemeyi ve sırayı anlatsın. --- */
+.onboarding-tasklist {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.onboarding-task {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 4px;
+}
+
+.onboarding-task:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 19px;
+  top: 40px;
+  bottom: -6px;
+  width: 2px;
+  background: var(--panel-border);
+}
+
+.onboarding-task-done:not(:last-child)::before {
+  background: #2ecc71;
+}
+
+.onboarding-task-marker {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 800;
+  z-index: 1;
+}
+
+.onboarding-task-locked .onboarding-task-marker {
+  background: var(--panel);
+  border: 2px solid var(--panel-border);
+  color: var(--text-dim);
+}
+
+.onboarding-task-current .onboarding-task-marker {
+  background: rgba(25, 232, 255, 0.12);
+  border: 2px solid var(--neon-cyan);
+  color: var(--neon-cyan);
+  box-shadow: 0 0 14px rgba(25, 232, 255, 0.55);
+  animation: onboarding-task-current-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes onboarding-task-current-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 10px rgba(25, 232, 255, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(25, 232, 255, 0.85);
+  }
+}
+
+.onboarding-task-done .onboarding-task-marker {
+  background: rgba(46, 204, 113, 0.15);
+  border: 2px solid #2ecc71;
+  color: #2ecc71;
+}
+
+.onboarding-task-content {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  font-size: 13px;
+}
+
+.onboarding-task-locked .onboarding-task-content {
+  opacity: 0.45;
+}
+
+.onboarding-task-emoji {
+  font-size: 17px;
+}
+
+.onboarding-task-title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.onboarding-task-current .onboarding-task-title {
+  color: var(--neon-cyan);
+  font-weight: 800;
+}
+
+.onboarding-task-done .onboarding-task-title {
+  color: var(--text-dim);
+  text-decoration: line-through;
+}
+
+.onboarding-task-flash {
+  position: absolute;
+  right: 4px;
+  top: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #2ecc71;
+  background: rgba(46, 204, 113, 0.12);
+  border: 1px solid #2ecc71;
+  border-radius: 999px;
+  padding: 3px 8px;
+  animation: onboarding-flash-pop 1.8s ease forwards;
+}
+
+@keyframes onboarding-flash-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  30% {
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Tüm görevler bitince gelen "güzel ekran" — kullanıcı revizesi: ödül
+   yok, sadece tebrik + "Tamam" butonu, basınca hatırlatıcı moduna
+   geçiliyor. */
+.onboarding-complete-screen {
+  margin-top: 8px;
+  padding: 28px 16px;
+  border-radius: 14px;
+  border: 1px solid #2ecc71;
+  background: rgba(46, 204, 113, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.onboarding-complete-emoji {
+  font-size: 44px;
+  line-height: 1;
+}
+
+.onboarding-complete-title {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #2ecc71;
+}
+
+.onboarding-complete-text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.onboarding-complete-btn {
+  width: 100%;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #2ecc71;
+  background: rgba(46, 204, 113, 0.18);
+  color: #2ecc71;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.onboarding-complete-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.onboarding-claim-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--neon-pink);
+}
+
+/* --- Hatırlatıcı modu --- */
+.onboarding-reminder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.onboarding-reminder-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.onboarding-reminder-emoji {
+  font-size: 18px;
+}
+
+.onboarding-reminder-empty {
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 13px;
+  padding: 20px 0;
+}
+
+/* v68 — iPhone 11 (iOS Safari) taşma düzeltmesi:
+   - 82vh iOS'ta araç çubukları gizliyken ölçülür → panel görünür alanın
+     altına taşıyordu. dvh (dinamik görünür yükseklik) destekleniyorsa o
+     kullanılır; üst güvenli alan (çentik) da bırakılır.
+   - Esnek sütunda kaydırılan gövde min-height:0 olmadan büyüyüp paneli
+     taşırıyordu → gövde kalan alanı doldurur ve kendi içinde kayar.
+   - Uzun görev adları/ipuçları yatay taşmasın. */
+.onboarding-panel {
+  max-height: calc(82vh - env(safe-area-inset-top));
+  overflow: hidden;
+  box-sizing: border-box;
+}
+@supports (height: 1dvh) {
+  .onboarding-panel {
+    max-height: calc(88dvh - env(safe-area-inset-top));
+  }
+}
+.onboarding-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding-bottom: 4px;
+}
+.onboarding-task-content {
+  min-width: 0;
+}
+.onboarding-task-title {
+  overflow-wrap: anywhere;
+}
+.onboarding-panel-backdrop {
+  padding-top: env(safe-area-inset-top);
+}
+/* ipucu balonu dar ekranda sağdan taşmasın: ekranın ortasına hizalanır */
+.onboarding-panel .info-icon-popover {
+  position: fixed;
+  top: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 22px;
+  width: min(260px, calc(100vw - 32px));
+  box-sizing: border-box;
+}
+.onboarding-task-content {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.onboarding-task-title {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* v157.4 — şehirde sağ sütundaki Görevler düğmesi (ChatsApp'ın yeri) */
+.onboarding-inline { display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.onboarding-inline .onboarding-badge { position: absolute; top: -4px; right: -4px; }
+
+/* v158 — hatırlatmanın yanında "Git" */
+.onboarding-reminder-item { align-items: center; }
+.onboarding-reminder-text { flex: 1; min-width: 0; }
+.onboarding-reminder-go {
+  flex: none; margin-left: 8px; padding: 6px 12px; border-radius: 10px; cursor: pointer;
+  border: 1px solid rgba(25, 232, 255, 0.65); background: rgba(25, 232, 255, 0.14);
+  color: #dff9ff; font-weight: 800; font-size: 12px; white-space: nowrap;
+}
+.onboarding-reminder-go:active { transform: scale(0.95); }
+
+/* v237: hatırlatma listesinde uyarı satırı (çete / polis savaşı — hak tek) */
+.onboarding-reminder-note {
+  margin: 4px 0 -2px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffd27a;
+  background: rgba(255, 190, 70, 0.12);
+  border: 1px solid rgba(255, 190, 70, 0.35);
+}
+
+/* v243: çete / polis savaşı — uyarı + iki seçenek tek çerçevede (oyuncu birini seçer) */
+.onboarding-war-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 190, 70, 0.45);
+  background: rgba(255, 190, 70, 0.06);
+}
+.onboarding-war-choice .onboarding-reminder-note {
+  margin: 0;
+  text-align: center;
+}
+.onboarding-war-choice-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.onboarding-war-choice-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.onboarding-war-choice-or {
+  align-self: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffd27a;
+  opacity: 0.85;
+  text-transform: lowercase;
+}

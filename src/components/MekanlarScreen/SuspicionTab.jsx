@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePlayer } from '../../hooks/usePlayer';
 import { useDailyActions } from '../../hooks/useDailyActions';
 import { currentPrayerWindow } from '../../hooks/useMosqueAttendance';
@@ -16,6 +16,7 @@ import { useTaskPass } from '../../hooks/useTaskPass'; // v168.1
 
 const BRIBE_COST = 3000;
 const VENDOR_COST = 1000;
+const DONE_MS = 2500; // v243: "Tamamlandı" yazısının ekranda kalma süresi
 // Kademeli saygınlık kazanımı — functions/index.js reputationGainFor ile
 // AYNI olmalı (v170: her zaman +1). Sadece görüntü içindir; asıl hesap sunucuda yapılır.
 function reputationGainFor(rep) {
@@ -39,6 +40,10 @@ export default function SuspicionTab() {
   const [tick, setTick] = useState(0);
   const [busyKey, setBusyKey] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
+  // v243: basılan kart hemen kaybolmasın — 2,5 sn "✓ Tamamlandı" yazar (tekrar basılamaz), sonra kendi yerine geçer.
+  const [doneKeys, setDoneKeys] = useState({});
+  const doneTimers = useRef({});
+  useEffect(() => () => Object.values(doneTimers.current).forEach(clearTimeout), []);
 
   // Sayaçların canlı (saniyede bir) akması için — her tick'te ms-kalan
   // yeniden hesaplanır (Date.now() render anında okunuyor).
@@ -55,9 +60,26 @@ export default function SuspicionTab() {
   // Hata olursa değişiklik geri alınır ve mesaj gösterilir. busyKey artık kullanılmıyor (bekleme yok).
   void busyKey;
   void setBusyKey;
+  const clearDone = (key) => {
+    clearTimeout(doneTimers.current[key]);
+    delete doneTimers.current[key];
+    setDoneKeys((d) => {
+      if (!d[key]) return d;
+      const n = { ...d };
+      delete n[key];
+      return n;
+    });
+  };
   const runAction = (key, fn) => {
+    if (doneKeys[key] || doneTimers.current[key]) return; // aynı karta ikinci basış yok (çift dokunuş dahil)
     setErrorMsg(null);
-    fn().catch((err) => setErrorMsg(err?.message || 'İşlem başarısız.'));
+    setDoneKeys((d) => ({ ...d, [key]: true }));
+    clearTimeout(doneTimers.current[key]);
+    doneTimers.current[key] = setTimeout(() => clearDone(key), DONE_MS);
+    fn().catch((err) => {
+      clearDone(key); // işlem geri alındı → kart eski hâline döner
+      setErrorMsg(err?.message || 'İşlem başarısız.');
+    });
   };
   const uid = player?.id;
 
@@ -113,14 +135,17 @@ export default function SuspicionTab() {
   // "en üstte hala kullanabileceklerimiz, kullanım dışı olanlarda ise
   // vakti en yakın olan" — önce kullanılabilirlik, sonra (kullanılamayanlar
   // arasında) kalan süre artan sırada.
-  const sorted = [...items].sort((a, b) => {
-    if (a.available !== b.available) return a.available ? -1 : 1;
-    if (!a.available) return a.msRemaining - b.msRemaining;
+  // v243: "Tamamlandı" yazan kart, yazı sönene kadar üst grupta (bulunduğu yerde) kalır.
+  const shown = items.map((i) => (doneKeys[i.key] ? { ...i, done: true } : i));
+  const isTop = (i) => i.available || i.done;
+  const sorted = [...shown].sort((a, b) => {
+    if (isTop(a) !== isTop(b)) return isTop(a) ? -1 : 1;
+    if (!isTop(a)) return a.msRemaining - b.msRemaining;
     return 0;
   });
 
   const renderItem = (item) => (
-            <div key={item.key} className={`suspicion-card ${item.available ? 'available' : ''}`}>
+            <div key={item.key} className={`suspicion-card ${item.available || item.done ? 'available' : ''} ${item.done ? 'done' : ''}`}>
               <div className="suspicion-card-main">
                 <span className="suspicion-card-emoji">{item.emoji}</span>
                 <div className="suspicion-card-info">
@@ -130,7 +155,11 @@ export default function SuspicionTab() {
                   </span>
                 </div>
               </div>
-              {item.available && item.cost && Number(player?.gold || 0) < item.cost ? (
+              {item.done ? (
+                <button className="suspicion-card-btn done" disabled aria-live="polite">
+                  ✓ Tamamlandı
+                </button>
+              ) : item.available && item.cost && Number(player?.gold || 0) < item.cost ? (
                 // v67 — altını yetmeyen oyuncuya buton yerine açık uyarı
                 <button className="suspicion-card-btn poor" disabled>
                   Yetersiz altın
@@ -162,8 +191,8 @@ export default function SuspicionTab() {
       </p>
       <GuestOverlay>
         <div className="suspicion-list">
-          {sorted.filter((i) => i.available).map(renderItem)}
-          {sorted.filter((i) => !i.available).map(renderItem)}
+          {sorted.filter(isTop).map(renderItem)}
+          {sorted.filter((i) => !isTop(i)).map(renderItem)}
         </div>
       </GuestOverlay>
       {errorMsg && <p className="suspicion-error">{errorMsg}</p>}

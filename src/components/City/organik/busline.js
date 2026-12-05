@@ -183,7 +183,27 @@ function stopSignTex(st) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-export function buildStops(group, groundAt, WALK_Y, ASPH_Y, seats = null) {
+// v243: blocked(x, z) → o nokta bir araç girişinin (otopark / taksi durağı / liman ağzı) asfaltında mı.
+// Sarı cep (çizgiler, zikzak, yazı) girişin üstüne boyanmaz: durak noktasından iki yana, girişe 0,5 m
+// kalana kadar uzanır (eskiden 14 m'lik cep otoparkın bariyerli girişinin önünü boydan boya kesiyordu).
+// Durağın yeri değişmez (sunucudaki otobüs görevi verisi aynı kalır).
+export function bayExtent(st, blocked, L = 14, W = 3.0) {
+  if (!blocked) return [-L / 2, L / 2];
+  const clear = (t) => {
+    for (const dt of [-0.5, 0, 0.5]) {
+      for (const w of [-W / 2 - 0.2, 0, W / 2 + 0.2]) {
+        if (blocked(st.x + st.dx * (t + dt) + st.rx * w, st.z + st.dz * (t + dt) + st.rz * w)) return false;
+      }
+    }
+    return true;
+  };
+  let t0 = 0;
+  let t1 = 0;
+  while (t0 - 0.25 >= -L / 2 && clear(t0 - 0.25)) t0 -= 0.25;
+  while (t1 + 0.25 <= L / 2 && clear(t1 + 0.25)) t1 += 0.25;
+  return [t0, t1];
+}
+export function buildStops(group, groundAt, WALK_Y, ASPH_Y, seats = null, blocked = null) {
   const frame = new THREE.MeshStandardMaterial({ color: '#2a2f3a', roughness: 0.5, metalness: 0.5 });
   const roofM = new THREE.MeshStandardMaterial({ color: '#e8eef4', roughness: 0.5 });
   const glow = new THREE.MeshStandardMaterial({ color: '#19e8ff', emissive: '#19e8ff', emissiveIntensity: 1.6 });
@@ -233,14 +253,23 @@ export function buildStops(group, groundAt, WALK_Y, ASPH_Y, seats = null) {
       o.position.set(x, 0, z);
       bay.add(o);
     };
-    bar(0.18, L, -W / 2, 0);
-    bar(0.18, L, W / 2, 0);
-    for (let k = 0; k < 7; k++) bar(0.16, 2.2, 0, -L / 2 + 1 + k * 2, k % 2 ? 0.85 : -0.85);
-    const tt = otobusTex();
-    const tx = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.65), new THREE.MeshBasicMaterial({ map: tt, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
-    tx.rotation.set(-Math.PI / 2, 0, Math.PI);
-    tx.position.set(0, 0.01, L / 2 - 1.2);
-    bay.add(tx);
+    const [t0, t1] = bayExtent(st, blocked, L, W); // v243: araç girişinin üstüne taşmaz
+    if (t1 - t0 >= 2) {
+      bar(0.18, t1 - t0, -W / 2, (t0 + t1) / 2);
+      bar(0.18, t1 - t0, W / 2, (t0 + t1) / 2);
+      for (let k = 0; k < 7; k++) {
+        const z = -L / 2 + 1 + k * 2;
+        if (z - 0.8 >= t0 && z + 0.8 <= t1) bar(0.16, 2.2, 0, z, k % 2 ? 0.85 : -0.85);
+      }
+      const tz = Math.min(L / 2 - 1.2, t1 - 0.6);
+      if (tz - 0.6 >= t0) {
+        const tt = otobusTex();
+        const tx = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.65), new THREE.MeshBasicMaterial({ map: tt, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+        tx.rotation.set(-Math.PI / 2, 0, Math.PI);
+        tx.position.set(0, 0.01, tz);
+        bay.add(tx);
+      }
+    }
     // katılar: direkler + arka cam (yaya / araç)
     const yaw = g.rotation.y;
     const c = Math.cos(yaw), s = Math.sin(yaw);

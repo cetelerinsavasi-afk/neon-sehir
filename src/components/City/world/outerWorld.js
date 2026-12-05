@@ -1596,7 +1596,7 @@ export function mergeCityWorld(W, scene) {
 }
 
 // --- hayvanlar (şehir yürüme ızgarası hazır olunca) ----------------------------------------
-export function buildAnimals(W, scene, { cityFree, groundCity, mobile }) {
+export function buildAnimals(W, scene, { mobile }) {
   const animals = new Animals(scene);
   const forest = { free: (x, z) => inPark(x, z, -4) && !W.parkGrid.cell(x, z) && !W.treeHit(x, z, 0.3), y: (x, z) => W.terrainY(x, z) };
   const pond = { free: (x, z) => inPond(x, z, 0.7), y: () => pondY() };
@@ -1636,20 +1636,7 @@ export function buildAnimals(W, scene, { cityFree, groundCity, mobile }) {
     if (mobile && i % 2) return;
     animals.add(w.kind, w.x, w.z, valley, w.v, { homeR: w.homeR });
   });
-  // şehir: sokak kedileri + köpekleri (kaldırımlarda)
-  const cityReg = (hx, hz, R) => ({ free: (x, z) => Math.hypot(x - hx, z - hz) < R && cityFree(x, z), y: (x, z) => groundCity(x, z) });
-  const spots = [['camii', 'kedi', 3], ['park', 'kedi', 2], ['plaza', 'kedi', 2], ['liman', 'kedi', 2], ['cafe', 'kedi', 1], ['ev', 'kopek', 1], ['bar', 'kopek', 1], ['belediye', 'kopek', 1], ['stadyum', 'kopek', 1], ['fabrika', 'kedi', 1]];
-  let vi = 0;
-  spots.forEach(([type, kind, n]) => {
-    const l = W.city.lots.find((q) => q.type === type);
-    if (!l) return;
-    for (let i = 0; i < n; i++) {
-      const sx = (i % 2 ? 1 : -1) * (l.bw / 2 - 1.4);
-      const x = l.mx + sx * (0.4 + (0.5 * (i % 3)) / 2);
-      const z = l.mz + l.bd / 2 - 1.3;
-      animals.add(kind, x, z, cityReg(x, z, kind === 'kedi' ? 7 : 12), vi++, { homeR: kind === 'kedi' ? 6 : 10 });
-    }
-  });
+  // v243: şehirdeki sokak kedileri / köpekleri kaldırıldı (köy, orman, vadi hayvanları duruyor)
   return animals;
 }
 

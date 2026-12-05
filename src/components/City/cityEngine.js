@@ -20,6 +20,7 @@ import { createJobWorld } from './jobWorld.js';
 import { EngineSound } from './sound.js';
 import { createStadiumMatch, matchAvatar } from './stadiumMatch.js';
 // v157 — genişletilmiş dünya (otoyol, Kervankent, köyler, orman, kumsal) + girilebilir mekânlar
+import { venueTapTarget } from './venueTap.js'; // v243: mekân içinden dokunuş kuralı
 import { bakeGeo, canonMat, makeLod, lodTag, dropVenueInt, buildVenueInt, swapVenueInt, prepareCityWorldSync, finishCityWorld, mergeCityWorld, buildRegion, buildRegionSteps, prebuildRegion, mergeRegion, mergeRegionSteps, lazyWorld, LAZY_PADS, mergeVenue, buildAnimals, CITY_GRID, inOpenSea, VENUE_GAME_KEY, toRoom, fromRoom, VROOM, nearest as hwyNearest, inTunnel } from './world/outerWorld.js';
 import { NEW_VENUES } from './world/layouts.js';
 import { HQ_CACHE } from './world/venues.js';
@@ -5412,9 +5413,21 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     ring.visible = true;
     return true;
   }
-  function walkTo(x0, z0) {
-    const { x, z } = hqTarget(x0, z0);
-    const f = freeNear(x, z);
+  function walkTo(x0, z0, stay = null) {
+    const { x, z } = stay ? { x: x0, z: z0 } : hqTarget(x0, z0); // v243: oda içi hedef başka binanın kapısına yönlenmez
+    let f = freeNear(x, z);
+    // v243: mekânın içinde kalınacak dokunuş — en yakın boş yer duvarın dışına düşerse (dokunulan nokta
+    // tezgâhın / rafın içi gibi) oda içinde, merkeze doğru ilk boş noktaya yürünür; dışarı çıkılmaz
+    if (stay && (!f || W.inVenueRoom(f.x, f.z, -0.4) !== stay)) {
+      f = null;
+      const c = fromRoom(stay, 0, 0);
+      for (let k = 1; k <= 20 && !f; k++) {
+        const t = k / 20;
+        const px = x + (c.x - x) * t;
+        const pz = z + (c.z - z) * t;
+        if (!blockedAt(px, pz) && W.inVenueRoom(px, pz, 0.3) === stay) f = { x: px, z: pz };
+      }
+    }
     if (!f) return false;
     // v157.3: yol bulunamasa da (şehir ızgarası dışı, kapalı alan) dokunulan yere doğru yürünür
     let p = findPath(self.x, self.z, f.x, f.z);
@@ -5430,16 +5443,21 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   // v198 — MEKÂNIN / EVİN İÇİNDEYKEN DIŞARIYA DOKUNMA: yanlışlıkla duvarın ötesine / evin köşesine
   // dokununca avatar dışarı yürümeye başlıyordu. İçerideyken dışarıdaki bir noktaya sadece kapının önüne
   // (≈4 m) dokununca gidilir; başka yere dokunuş yok sayılır.
+  // v243 — sıkılaştırıldı: (1) "kapının önü" artık kapının 4 m çevresi değil, kapının tam karşısındaki
+  // şerit (kapı ekseninden ±2 m, duvardan dışarı 5 m) — cephenin yanına / köşeye dokunuş yok sayılır;
+  // (2) oda sınırı payı kaldırıldı (duvarın hemen dışı "içeride" sayılıp oradan dışarı yol çıkıyordu);
+  // (3) içeriye dokunuşun hedefi odanın içine sıkıştırılır ve yol oda içinde kalır (walkTo stay).
+  // Dönüş: null → dokunuş yok sayılır; { x, z, stay } → yürü.
+  function tapTarget(x, z) {
+    if (!curVenue || isoV) return { x, z, stay: null };
+    return venueTapTarget(curVenue, x, z);
+  }
+  function underRoot(o, root) {
+    for (let q = o; q; q = q.parent) if (q === root) return true;
+    return false;
+  }
   function tapAllowed(x, z) {
-    const v = curVenue;
-    if (!v || isoV) return true;
-    const lp = toRoom(v, x, z);
-    const hw = v.ml ? 9.2 : rW(v) + 0.3;
-    const hd = v.ml ? 7.2 : rD(v) + 0.3;
-    if (Math.abs(lp.x) <= hw && Math.abs(lp.z) <= hd) return true; // içeride
-    const dz = zones.find((q) => q.kind === 'door' && q.id === `vdoor_${v.type}`);
-    if (!dz) return true;
-    return Math.hypot(x - dz.x, z - dz.z) < 4;
+    return Boolean(tapTarget(x, z));
   }
   function handleTap(e) {
     if (driving) return;
@@ -5458,7 +5476,9 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     // v157.3: girilebilir mekânların kabuğu dokunuşu yutmaz — mekânın içine / arkasına dokununca
     // oraya (kapıdan dolaşarak) yürünür; eskiden dokunuş duvarın önünde kalıyordu
     // v158.1: karargahın içindeyken şehir gizli — gizli binalara / yere dokunuş sayılmaz
-    const hits = isoV ? [] : ray.intersectObjects(blockers, false).filter((h) => !h.object.userData.venueShell);
+    // v243: içerideyken bu mekânın kendi engelleri (üst kat / çatı kutusu) dokunuşu yutmaz — zemine bakılır
+    const inside = Boolean(curVenue && !isoV);
+    const hits = isoV ? [] : ray.intersectObjects(blockers, false).filter((h) => !h.object.userData.venueShell && !(inside && underRoot(h.object, curVenue.root)));
     // v157: yokuşta / kumsalda dokunulan yer: önce oyuncunun yüksekliğinde düzlem, sonra o noktanın zemini
     const ground = new THREE.Plane(new V(0, 1, 0), -(Math.max(me.y, -1) + 0.1));
     const gp = new V();
@@ -5470,17 +5490,21 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
       }
     }
     const gd = hitGround ? camera.position.distanceTo(gp) : Infinity;
+    // v243: mekânın içindeyken başka binaya dokunuş o binanın kapısına götürmez — sadece dokunulan nokta sayılır
     if (hits.length && hits[0].distance < gd) {
       const zn = hits[0].object.userData.zone;
-      if (zn) {
+      if (zn && !inside) {
         if (tapAllowed(zn.x, zn.z)) walkTo(zn.x, zn.z);
         return;
       }
       const p = hits[0].point;
-      if (tapAllowed(p.x, p.z)) walkTo(p.x, p.z);
+      const t = tapTarget(p.x, p.z);
+      if (t) walkTo(t.x, t.z, t.stay);
       return;
     }
-    if (hitGround && tapAllowed(gp.x, gp.z)) walkTo(gp.x, gp.z);
+    if (!hitGround) return;
+    const t = tapTarget(gp.x, gp.z);
+    if (t) walkTo(t.x, t.z, t.stay);
   }
   function onDown(e) {
     if (paused) return; // v157.9: ortak tuval başka ekrandayken (karargah düzenleme) şehir dokunuş almaz

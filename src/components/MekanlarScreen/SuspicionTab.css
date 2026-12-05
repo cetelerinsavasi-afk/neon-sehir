@@ -161,3 +161,22 @@
   color: var(--text-dim);
   background: transparent;
 }
+
+/* v243 — basınca "✓ Tamamlandı" (2,5 sn, tekrar basılamaz), sonra kart sayaca geçer */
+.suspicion-card.done {
+  border-color: #39ff88;
+  animation: suspicion-done-fade 2.5s ease-in forwards;
+}
+.suspicion-card-btn.done,
+.suspicion-card-btn.done:disabled {
+  border-color: #39ff88;
+  background: rgba(57, 255, 136, 0.14);
+  color: #39ff88;
+  opacity: 1;
+  cursor: default;
+  pointer-events: none;
+}
+@keyframes suspicion-done-fade {
+  0%, 70% { opacity: 1; }
+  100% { opacity: 0.55; }
+}

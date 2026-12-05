@@ -529,7 +529,7 @@ export function buildWorld({ game = false } = {}) {
   stopG.name = 'duraklar';
   root.add(stopG);
   const stopSeats = [];
-  const stopSolids = buildStops(stopG, groundAt, WALK_Y, ASPH_Y, stopSeats);
+  const stopSolids = buildStops(stopG, groundAt, WALK_Y, ASPH_Y, stopSeats, (x, z) => DRIVES.some((d) => inDrive(d, x, z) != null)); // v243: cep girişlere boyanmaz
   const trees = new THREE.Group();
   trees.name = 'agaclar';
   root.add(trees);
@@ -1358,9 +1358,13 @@ function fixOtopark(kit, l) {
   if (W - 12.0 > 0.5) fence(12.0, D, W, D);
   // giriş zemininde yön okları + "GİRİŞ" yazısı
   const yl = M('#ffd23f', 0.6);
+  // v243: ok başı iki kollu (eskiden tek çapraz çubuk gövdeyi kesiyordu → ok değil "çarpı" gibi bozuk şerit)
+  const ax = (e0 + e1) / 2;
   for (const z of [D - 1.2, D - 4.2]) {
-    kit.box(0.25, 0.02, 1.4, yl, (e0 + e1) / 2, Y + 0.01, z, { cast: false });
-    kit.box(1.1, 0.02, 0.25, yl, (e0 + e1) / 2, Y + 0.01, z - 0.8, { cast: false, ry: PI / 4 });
+    const tip = z - 0.85; // içeri (−z) bakan uç
+    kit.box(0.25, 0.02, 1.4, yl, ax, Y + 0.01, z + 0.05, { cast: false });
+    kit.box(0.95, 0.02, 0.25, yl, ax + 0.3, Y + 0.012, tip + 0.3, { cast: false, ry: -PI / 4 });
+    kit.box(0.95, 0.02, 0.25, yl, ax - 0.3, Y + 0.012, tip + 0.3, { cast: false, ry: PI / 4 });
   }
   kit.sign('op_giris', 'GİRİŞ', 0.42, (e0 + e1) / 2 - 2.2, Y + 1.75, D + 0.05, 0, { color: '#ffffff', bg: '#1d4fa0', font: '900 100px Arial, sans-serif', light: false });
   kit.box(0.08, 1.6, 0.08, post, (e0 + e1) / 2 - 2.2, Y, D + 0.02);

@@ -201,32 +201,54 @@ export default function OnboardingPanel({ gangReminders = null, gangChans = null
                       Şu an hatırlatacak bir şey yok, harika gidiyorsun! 🎉
                     </p>
                   )}
-                  {reminders.map((r) =>
-                    r.note ? (
-                      // v237: uyarı satırı (ör. "Sadece biri için savaşabilirsin") — düğmesiz, altındaki iki hatırlatmanın başlığı
-                      <div key={r.id} className="onboarding-reminder-note">
-                        {r.emoji} {r.text}
+                  {(() => {
+                    // v243: savaş hatırlatmaları en altta; ikisi birden varsa uyarı + iki düğme tek çerçevede
+                    const renderItem = (r) => (
+                      <div key={r.id} className="onboarding-reminder-item">
+                        <span className="onboarding-reminder-emoji">{r.emoji}</span>
+                        <span className="onboarding-reminder-text">{r.text}</span>
+                        {/* v158: "Git" — ilgili yere ışınlanır (fabrika, cami, pist…) ya da paneli açar */}
+                        {onGo && reminderTarget(r.id) && (
+                          <button
+                            type="button"
+                            className="onboarding-reminder-go"
+                            onClick={() => {
+                              setOpen(false);
+                              onGo(reminderTarget(r.id), r);
+                            }}
+                          >
+                            Git ➜
+                          </button>
+                        )}
                       </div>
-                    ) : (
-                    <div key={r.id} className="onboarding-reminder-item">
-                      <span className="onboarding-reminder-emoji">{r.emoji}</span>
-                      <span className="onboarding-reminder-text">{r.text}</span>
-                      {/* v158: "Git" — ilgili yere ışınlanır (fabrika, cami, pist…) ya da paneli açar */}
-                      {onGo && reminderTarget(r.id) && (
-                        <button
-                          type="button"
-                          className="onboarding-reminder-go"
-                          onClick={() => {
-                            setOpen(false);
-                            onGo(reminderTarget(r.id), r);
-                          }}
-                        >
-                          Git ➜
-                        </button>
-                      )}
-                    </div>
-                    )
-                  )}
+                    );
+                    const rest = reminders.filter((r) => !r.war);
+                    const war = reminders.filter((r) => r.war);
+                    const warNote = war.find((r) => r.note);
+                    const warBtns = war.filter((r) => !r.note);
+                    return (
+                      <>
+                        {rest.map(renderItem)}
+                        {warNote && warBtns.length > 1 ? (
+                          <div className="onboarding-war-choice" role="group" aria-label={warNote.text}>
+                            <div className="onboarding-reminder-note">
+                              {warNote.emoji} {warNote.text}
+                            </div>
+                            <div className="onboarding-war-choice-items">
+                              {warBtns.map((r, i) => (
+                                <div key={r.id} className="onboarding-war-choice-row">
+                                  {i > 0 && <span className="onboarding-war-choice-or">ya da</span>}
+                                  {renderItem(r)}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          warBtns.map(renderItem)
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               )}
             </div>

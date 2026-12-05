@@ -3939,3 +3939,12 @@ button.gx-member.gx-member-btn:active {
   font-weight: 700;
   opacity: 0.75;
 }
+
+/* v243: savaş hakkı şeridinde silah gücü */
+.gx-window-power {
+  color: var(--neon-yellow, #ffe066);
+  white-space: nowrap;
+}
+.gx-window-power.zero {
+  color: #ff8a95;
+}

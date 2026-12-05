@@ -459,3 +459,36 @@
   background: rgba(255, 190, 70, 0.12);
   border: 1px solid rgba(255, 190, 70, 0.35);
 }
+
+/* v243: çete / polis savaşı — uyarı + iki seçenek tek çerçevede (oyuncu birini seçer) */
+.onboarding-war-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 190, 70, 0.45);
+  background: rgba(255, 190, 70, 0.06);
+}
+.onboarding-war-choice .onboarding-reminder-note {
+  margin: 0;
+  text-align: center;
+}
+.onboarding-war-choice-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.onboarding-war-choice-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.onboarding-war-choice-or {
+  align-self: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffd27a;
+  opacity: 0.85;
+  text-transform: lowercase;
+}

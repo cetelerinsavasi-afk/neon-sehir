@@ -245,9 +245,12 @@ export function useOnboarding(gangReminders = null, gangChans = null, { inStadiu
     // polis tarafı hiç hatırlatılmıyordu). İkisi birden açıksa üstte uyarı: hak tek.
     const wg = Boolean(gangReminders?.joinWarGang ?? gangReminders?.joinWar);
     const wi = Boolean(gangReminders?.joinWarIntel);
-    if (wg && wi) list.push({ id: 'war-note', note: true, emoji: '⚠️', text: 'Sadece biri için savaşabilirsin' });
-    if (wg) list.push({ id: 'gang-war', emoji: '⚔️', text: wi ? 'Çeten için savaşa katıl' : 'Savaşa katıl' });
-    if (wi) list.push({ id: 'war-intel', emoji: '🚔', text: wg ? 'Polisler için savaşa katıl' : 'Polis teşkilatı için savaşa katıl' });
+    // v243: savaş satırları listenin EN ALTINA eklenir (bkz. aşağıda list.push(...warItems)).
+    // İkisi birden varsa panel uyarı + iki düğmeyi tek bir çerçevede gösterir (war: true).
+    const warItems = [];
+    if (wg && wi) warItems.push({ id: 'war-note', note: true, war: true, emoji: '⚠️', text: 'Sadece biri için savaşabilirsin' });
+    if (wg) warItems.push({ id: 'gang-war', war: true, emoji: '⚔️', text: wi ? 'Çeten için savaşa katıl' : 'Savaşa katıl' });
+    if (wi) warItems.push({ id: 'war-intel', war: true, emoji: '🚔', text: wg ? 'Polisler için savaşa katıl' : 'Polis teşkilatı için savaşa katıl' });
     if (gangReminders?.takeMoney) list.push({ id: 'gang-money', emoji: '💰', text: 'Çeteden para al' });
     if (gangReminders?.report) list.push({ id: 'gang-report', emoji: '📡', text: 'İhbar et' });
     if (gangReminders?.leak) list.push({ id: 'gang-leak', emoji: '📦', text: 'İçeriği aç' });
@@ -257,6 +260,7 @@ export function useOnboarding(gangReminders = null, gangChans = null, { inStadiu
     if (intelChat) list.push({ id: 'chat-intel', emoji: '🚔', text: 'Polis teşkilatında yeni mesajlar var' });
 
     list.push(...bizReminders);
+    list.push(...warItems); // v243: savaşa katıl hatırlatmaları her zaman en altta
 
     return list;
   }, [matchLive, inStadium, player, actions, vehicles, weapons, weaponsLoading, inventory, invLoading, team, futbolRole, actionsLoading, factoryRunNeeded, todayKey, win, gangReminders?.joinWar, gangReminders?.joinWarGang, gangReminders?.joinWarIntel, gangReminders?.takeMoney, gangReminders?.report, gangReminders?.leak, bizReminders, belediyeChat, gangChat, intelChat, polNeed]);
