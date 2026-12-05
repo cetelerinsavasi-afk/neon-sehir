@@ -1492,6 +1492,15 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   city.lots.filter((l) => l.type === 'mustakil').forEach((l) => {
     zones.push({ kind: 'evler', id: `evler_${l.i0}_${l.j0}`, title: '🏘️ Müstakil Evler', x: l.mx, z: l.mz, hw: (l.lot?.w ?? l.bw - 6) / 2, hd: (l.lot?.d ?? l.bd - 6) / 2 - 0.45, r: 0 });
   });
+  // v244 — organik şehirde "mustakil" parseli yok: Tepe Mahallesi'ndeki bahçeli müstakil evlerin bahçesine
+  // (parselin içi, kaldırımda değil) girince "🏘️ Evler" düğmesi yine çıkar. Parseller döndürülmüş: yerel eksende bakılır.
+  if (city.organic) {
+    (city.allLots || []).forEach((l, n) => {
+      if (l.dist !== 'tepe' || l.venue || l.picnic || l.parklet || l.type !== 'filler') return;
+      const a = (l.face * Math.PI) / 180;
+      zones.push({ kind: 'evler', id: `evler_t${n}`, title: '🏘️ Müstakil Evler', x: l.x, z: l.z, hw: l.w / 2 - 0.45, hd: l.d / 2 - 0.45, c: Math.cos(a), s: Math.sin(a), r: 0 });
+    });
+  }
   // statik geometriyi malzemeye + bölgeye göre birleştir (çizim çağrısı az olsun)
   // v228: ufuktaki şehir silueti bandı birleştirmeye girip dünyanın merkezine (Cumhuriyet Bulvarı, spor salonunun
   // yanı) küçük bir halka olarak "basılıyordu"; gökyüzünde de hiç görünmüyordu (birleşince kubbeden çıkıyordu).
@@ -3441,6 +3450,7 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
   // =============================================================================
   const MAX_VIS = IS_MOBILE ? 16 : 24;
   const VIS_DIST = 85;
+  const CHAT_HEAR = 40; // v244: yakın sohbet mesafesi (m)
   const remotes = new Map(); // uid → { fig, st, lastEt, seen }
   // v168 — Rıza Amca senaryosu: 'npc_' kimlikli uzak "oyuncular" bu cihazdaki senaryo karakterleri.
   // Sinematik sırasında gerçek oyuncular ve arabaları SADECE bu ekranda gizlenir (ağa dokunulmaz).
@@ -7176,7 +7186,14 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     });
     // v196 — Müstakil Evler: bloğun her yanında (önündeki otobüs durağı / seyyar satıcı bölgesini ezmesin)
     if (!curVenue && !driving) {
-      const ez = zones.find((z) => z.kind === 'evler' && Math.abs(self.x - z.x) < z.hw && Math.abs(self.z - z.z) < z.hd);
+      const ez = zones.find((z) => {
+        if (z.kind !== 'evler') return false;
+        const dx = self.x - z.x;
+        const dz = self.z - z.z;
+        if (z.c == null) return Math.abs(dx) < z.hw && Math.abs(dz) < z.hd;
+        // v244: döndürülmüş parsel (organik şehir) — yerel eksen: sağ (c, −s), ön (s, c)
+        return Math.abs(dx * z.c - dz * z.s) < z.hw && Math.abs(dx * z.s + dz * z.c) < z.hd;
+      });
       if (ez) best = best ? { ...best, id: `${best.id}+evler`, evlerNear: true } : ez;
     }
     // v197: garajdaki kendi aracım — yanına gelince "🚗 Bin"
@@ -9542,6 +9559,20 @@ const HOME_STUDIO_KEYS = { mixer: '🎛️ Mikser konsolu', easel: '🎨 Tuval' 
     nearbyPlayers: () => [...remotes.values()].filter((r) => !isStoryId(r.uid) && (r.d ?? 999) < VIS_DIST).sort((a, b) => a.d - b.d).slice(0, 40).map((r) => r.uid),
     playerSay(uid, text) {
       remotes.get(uid)?.fig.say(text);
+    },
+    // v244 — sohbet sadece yakındakiler arasında: mesaj, yazan oyuncu CHAT_HEAR metre içindeyse gösterilir
+    // (ağ 3×3 hücreyi (~190 m) dinliyor; mesafe süzgeci burada). Konumu bilinmeyen oyuncunun mesajı gösterilmez.
+    canHear(uid) {
+      const r = remotes.get(uid);
+      if (!r) return false;
+      const d = Number.isFinite(r.d) ? r.d : Math.hypot(r.fig.tx - self.x, r.fig.tz - self.z);
+      if (!(d < CHAT_HEAR)) return false;
+      // evler ayrı oda: evdeyken sadece aynı evdekiler, dışarıdayken evdekiler duyulmaz (görünürlükle aynı kural)
+      if (EV) {
+        if (curVenue?.ml) return Boolean(r.st?.hm) && r.st.hm === (evHome?.id || '_');
+        if (r.st?.hm) return false;
+      }
+      return true;
     },
     setAvatar(av) {
       me.setAvatar(av);

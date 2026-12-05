@@ -63,6 +63,14 @@ export function overlayView(key, base) {
   return out;
 }
 
+/** v244: basış anındaki katmanlı değer (aynı karede art arda basışlarda bayat ekran değeri kullanılmasın). */
+export function overlayNumber(key, path) {
+  const st = stores.get(key);
+  if (!st || st.base === undefined) return null;
+  const v = Number(getPath(overlayView(key, st.base), path));
+  return Number.isFinite(v) ? v : 0;
+}
+
 /** Firestore'dan yeni gerçek belge geldi: sunucunun yazdıkları görüldüyse katmanı düşür. */
 export function overlayBase(key, base) {
   const st = storeOf(key); // gerçek belge her zaman bilinsin (beklenen değer hesabı için)

@@ -9,8 +9,8 @@
 import { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePlayer } from '../../hooks/usePlayer';
-import { useMyFactory, bumpMiningCount } from '../../hooks/useMyFactory';
-import { optimistic } from '../../lib/optimistic';
+import { useMyFactory, miningCountNow, miningBuyStart, miningBuyEnd } from '../../hooks/useMyFactory';
+import { optimistic, overlayNumber } from '../../lib/optimistic';
 import { useOpenFactories } from '../../hooks/useOpenFactories';
 import { useInvestmentPrices } from '../../hooks/useInvestmentPrices';
 import { useBelediyeRates } from '../../hooks/useBelediyeRates';
@@ -132,12 +132,33 @@ function OwnerView({ factory, miningCount, gold, uid }) {
       setMsg(errText(e));
     });
   };
-  const buyMin = () =>
-    fast([{ key: UK, add: { gold: -minPrice } }], () => buyFactoryMachine('mining', minPrice), '⛏️ Kripto makinesi alındı.', (d) => {
-      bumpMiningCount(uid, d);
-      setTick((t) => t + 1); // yeniden çizim (sayı bellekte)
-    });
-  const buyDm = () => fast([{ key: UK, add: { gold: -dmPrice } }, { key: FK, add: { 'dm.n': 1 } }], () => buyFactoryMachine('elmas', dmPrice), '💎 Elmas makinesi alındı.');
+  // v244: fiyat ve altın BASIŞ ANINDA okunur (aynı karede art arda basışlar bayat fiyat / altın kullanmasın).
+  // Parası yetmeyen basış sıraya hiç girmez; sayı sadece sunucu onaylayınca kalıcı artar.
+  const goldNow = () => {
+    const g = overlayNumber(UK, 'gold');
+    return g == null ? gold : g;
+  };
+  const buyMin = () => {
+    const n = miningCountNow(uid);
+    if (n == null) return;
+    const price = withMachineTax(miningPriceOf(n, prices.cryptoPrice), 'mining', rates);
+    if (goldNow() < price) return setMsg('Yetersiz altın.');
+    setMsg('⛏️ Kripto makinesi alındı.');
+    miningBuyStart(uid);
+    optimistic([{ key: UK, add: { gold: -price } }], () => buyFactoryMachine('mining', price)).then(
+      () => miningBuyEnd(uid, true),
+      (e) => {
+        miningBuyEnd(uid, false);
+        setMsg(errText(e));
+      }
+    );
+  };
+  const buyDm = () => {
+    const n = overlayNumber(FK, 'dm.n');
+    const price = withMachineTax(diamondMachinePriceOf(n == null ? dm : Math.max(0, Math.floor(n)), prices.diamondPrice), 'elmas', rates);
+    if (goldNow() < price) return setMsg('Yetersiz altın.');
+    fast([{ key: UK, add: { gold: -price } }, { key: FK, add: { 'dm.n': 1 } }], () => buyFactoryMachine('elmas', price), '💎 Elmas makinesi alındı.');
+  };
   const runAll = () =>
     fast([{ key: FK, set: { ...(mining.length ? { minTrig: day } : {}), ...(dm ? { 'dm.trig': day } : {}) } }], () => runFactoryMachines(), "⚙️ Makineler çalışıyor. Üretim 00:00'da bankada.");
   if (logo) return <FactoryLogoDesigner factory={factory} onClose={() => setLogo(false)} />;

@@ -31,8 +31,40 @@ const openFactory = (uid) => (onData, onErr) =>
       onErr(err);
     }
   );
-export function bumpMiningCount(uid, d = 1) {
-  if (minCount.has(uid)) minCount.set(uid, Math.max(0, minCount.get(uid) + d));
+// v244 — KRİPTO MAKİNESİ SAYACI DÜZELTMESİ
+// Eskiden sayı basınca +1, sunucu reddedince −1 yapılıyordu: art arda basınca ekranda 87 gibi olmayan
+// makineler görünüyor, sayfa yenilenince gerçek sayıya (ör. 20) "düşüyordu" — makine gitmiyordu,
+// hiç alınmamışlardı. Artık:
+//   • minCount = sunucunun onayladığı sayı (sadece başarılı alımda +1),
+//   • bekleyen alımlar ayrı sayılır (ekranda gerçek + bekleyen),
+//   • bekleyen alımlar bitince sayı sunucudan bir kez tazelenir (~1 okuma) → ekran her zaman gerçeğe döner.
+const pendingMin = new Map(); // uid → bekleyen kripto alımı sayısı
+const countSubs = new Set();
+const emitCount = () => countSubs.forEach((f) => f());
+function refetchMiningCount(uid) {
+  getCountFromServer(query(collection(db, 'factories', uid, 'machines'), where('type', '==', 'mining')))
+    .then((r) => {
+      if ((pendingMin.get(uid) || 0) > 0) return; // bu arada yeni alım başladı: o da bitince tazelenir
+      minCount.set(uid, Number(r.data().count || 0));
+      emitCount();
+    })
+    .catch(() => {});
+}
+/** Ekrandaki sayı (onaylı + bekleyen). Sayı henüz bilinmiyorsa null. */
+export function miningCountNow(uid) {
+  if (!minCount.has(uid)) return null;
+  return minCount.get(uid) + (pendingMin.get(uid) || 0);
+}
+/** Kripto alımı başladı / bitti (ok = sunucu onayladı mı). */
+export function miningBuyStart(uid) {
+  pendingMin.set(uid, (pendingMin.get(uid) || 0) + 1);
+  emitCount();
+}
+export function miningBuyEnd(uid, ok) {
+  pendingMin.set(uid, Math.max(0, (pendingMin.get(uid) || 0) - 1));
+  if (ok && minCount.has(uid)) minCount.set(uid, minCount.get(uid) + 1);
+  emitCount();
+  if (!pendingMin.get(uid)) refetchMiningCount(uid);
 }
 export function useMyFactory() {
   const { user } = useAuth();
@@ -64,8 +96,14 @@ export function useMyFactory() {
       alive = false;
     };
   }, [uid, hasFactory]);
-  // makine alınınca (bumpMiningCount) yeniden çizim
-  const cur = uid && minCount.has(uid) ? minCount.get(uid) : mc;
+  // alım başlayınca / bitince yeniden çizim
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const f = () => setTick((t) => t + 1);
+    countSubs.add(f);
+    return () => countSubs.delete(f);
+  }, []);
+  const cur = uid && minCount.has(uid) ? miningCountNow(uid) : mc;
   return { factory, loading: !known, miningCount: cur, machines: [] };
 }
 const NO_FACTORY = { data: null, loading: false };

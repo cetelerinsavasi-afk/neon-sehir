@@ -1110,6 +1110,7 @@ export default function CityScreen({ spawn = 'ev', onClose, onEnterRegion, onEnt
         onCarGone: (id) => eng.removeCar(id),
         onChat: (id, text, pr) => {
           if (blockedRef.current(id)) return;
+          if (eng.canHear && !eng.canHear(id)) return; // v244: uzaktakinin mesajı görünmez
           const n = pr?.n || namesRef.current.get(id)?.n || 'Oyuncu';
           eng.playerSay(id, text);
           setMsgs((m) => [...m.slice(-80), { id: `${id}_${Date.now()}`, uid: id, name: n, text }]);
